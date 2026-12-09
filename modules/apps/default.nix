@@ -1,5 +1,5 @@
 # Application modules for awesomemediaserver. Imported by hosts/awesomemediaserver.
-# Assumes modules/base provides: users `media` (uid 1000, gid 1001), doppler.nix (secrets),
+# Assumes modules/base provides: users `media` (uid 1000, gid 1001), secrets.nix (sops-nix),
 # Caddy (services.caddy.enable) and the VPN-Confinement NixOS module
 # (vpnNamespaces / vpnConfinement). The podman oci-containers backend is enabled here.
 { config, lib, ... }:

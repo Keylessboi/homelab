@@ -1,31 +1,37 @@
 # Vaultwarden: container (the source runs the OIDC/SSO fork "oidcwarden"; nixpkgs
 # only ships mainline vaultwarden 1.37.5, and DB schema compatibility with the fork
 # cannot be verified, so we keep the same image). Uses the shared native PostgreSQL
-# over 127.0.0.1 (host networking). All secrets come from Doppler (vaultwarden.env).
+# over 127.0.0.1 (host networking). All secrets come from sops (vaultwarden.env).
 { config, lib, ... }:
 let
   domain = config.homelab.apps.domain;
 in
 {
-  # Doppler keys: SMTP_* and BITWARDEN_INSTALLATION_ID/KEY exist (smtp-vaultwarden
-  # DopplerSecret); VAULTWARDEN_DB_PASSWORD, VAULTWARDEN_SSO_CLIENT_ID,
-  # VAULTWARDEN_SSO_CLIENT_SECRET (and VAULTWARDEN_ADMIN_TOKEN if the old deployment had
-  # an admin token) are to be added. If there is no admin token, set DISABLE_ADMIN_TOKEN=true
-  # in `environment` below as before.
-  homelab.doppler.secrets."vaultwarden.env" = {
-    keys = [
-      "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD" "SMTP_FROM"
-      "BITWARDEN_INSTALLATION_ID" "BITWARDEN_INSTALLATION_KEY"
-      "VAULTWARDEN_SSO_CLIENT_ID" "VAULTWARDEN_SSO_CLIENT_SECRET" "VAULTWARDEN_ADMIN_TOKEN"
-    ];
-    rename = {
-      BITWARDEN_INSTALLATION_ID = "PUSH_INSTALLATION_ID";
-      BITWARDEN_INSTALLATION_KEY = "PUSH_INSTALLATION_KEY";
-      VAULTWARDEN_SSO_CLIENT_ID = "SSO_CLIENT_ID";
-      VAULTWARDEN_SSO_CLIENT_SECRET = "SSO_CLIENT_SECRET";
-      VAULTWARDEN_ADMIN_TOKEN = "ADMIN_TOKEN";
-    };
-    compose.DATABASE_URL = "postgresql://vaultwarden:{{VAULTWARDEN_DB_PASSWORD}}@127.0.0.1:5432/vaultwarden";
+  # Group vaultwarden: SMTP_* and BITWARDEN_INSTALLATION_ID/KEY exist (old secret
+  # vaultwarden/smtp); VAULTWARDEN_SSO_CLIENT_ID/SECRET (vaultwarden-oidc) and
+  # VAULTWARDEN_ADMIN_TOKEN (vaultwarden-admin) come from the old cluster Secrets; the DB password is
+  # declared in postgres.nix. If there was no admin token, drop it below and set
+  # DISABLE_ADMIN_TOKEN=true in `environment`.
+  sops.secrets = lib.genAttrs (map (k: "vaultwarden/" + k) [
+    "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD" "SMTP_FROM"
+    "BITWARDEN_INSTALLATION_ID" "BITWARDEN_INSTALLATION_KEY"
+    "VAULTWARDEN_SSO_CLIENT_ID" "VAULTWARDEN_SSO_CLIENT_SECRET" "VAULTWARDEN_ADMIN_TOKEN"
+  ]) (_: { });
+  sops.templates."vaultwarden.env" = {
+    restartUnits = [ "podman-vaultwarden.service" ];
+    content = let p = config.sops.placeholder; in ''
+      SMTP_HOST=${p."vaultwarden/SMTP_HOST"}
+      SMTP_PORT=${p."vaultwarden/SMTP_PORT"}
+      SMTP_USERNAME=${p."vaultwarden/SMTP_USERNAME"}
+      SMTP_PASSWORD=${p."vaultwarden/SMTP_PASSWORD"}
+      SMTP_FROM=${p."vaultwarden/SMTP_FROM"}
+      PUSH_INSTALLATION_ID=${p."vaultwarden/BITWARDEN_INSTALLATION_ID"}
+      PUSH_INSTALLATION_KEY=${p."vaultwarden/BITWARDEN_INSTALLATION_KEY"}
+      SSO_CLIENT_ID=${p."vaultwarden/VAULTWARDEN_SSO_CLIENT_ID"}
+      SSO_CLIENT_SECRET=${p."vaultwarden/VAULTWARDEN_SSO_CLIENT_SECRET"}
+      ADMIN_TOKEN=${p."vaultwarden/VAULTWARDEN_ADMIN_TOKEN"}
+      DATABASE_URL=postgresql://vaultwarden:${p."vaultwarden/VAULTWARDEN_DB_PASSWORD"}@127.0.0.1:5432/vaultwarden
+    '';
   };
 
   virtualisation.oci-containers.containers.vaultwarden = {
@@ -48,13 +54,13 @@ in
       SSO_SCOPES = "email profile openid offline_access";
       SSO_AUTHORITY = "https://authentik.${domain}/application/o/vaultwarden/";
     };
-    environmentFiles = [ config.homelab.doppler.secrets."vaultwarden.env".path ];
+    environmentFiles = [ config.sops.templates."vaultwarden.env".path ];
     extraOptions = [ "--network=host" ];
   };
 
   systemd.services.podman-vaultwarden = {
-    after = [ "postgresql-passwords.service" "doppler-secrets.service" ];
-    requires = [ "postgresql-passwords.service" "doppler-secrets.service" ];
+    after = [ "postgresql-passwords.service" ];
+    requires = [ "postgresql-passwords.service" ];
     unitConfig.RequiresMountsFor = [ "/srv/apps/vaultwarden" ];
   };
 

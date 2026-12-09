@@ -4,22 +4,30 @@
 # The web UI is not published on a public hostname (it never was); use the host port 5030.
 { config, lib, ... }:
 {
-  # Doppler keys SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (slskd DopplerSecret) and
-  # SOULSEEK_USERNAME / SOULSEEK_PASSWORD (to add: the Soulseek network login).
-  homelab.doppler.secrets."slskd.env" = {
-    keys = [ "SLSKD_USERNAME" "SLSKD_PASSWORD" "SLSKD_API_KEY" "SOULSEEK_USERNAME" "SOULSEEK_PASSWORD" ];
-    rename = {
-      SOULSEEK_USERNAME = "SLSKD_SLSK_USERNAME";
-      SOULSEEK_PASSWORD = "SLSKD_SLSK_PASSWORD";
-    };
+  # Group slskd: SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (web UI/API login, exist) and
+  # SOULSEEK_USERNAME / SOULSEEK_PASSWORD (the Soulseek network login, added by hand).
+  sops.secrets = lib.genAttrs [
+    "slskd/SLSKD_USERNAME" "slskd/SLSKD_PASSWORD" "slskd/SLSKD_API_KEY"
+    "slskd/SOULSEEK_USERNAME" "slskd/SOULSEEK_PASSWORD"
+  ] (_: { });
+  sops.templates."slskd.env" = {
+    owner = "media";
+    group = "media";
+    restartUnits = [ "slskd.service" ];
+    content = ''
+      SLSKD_USERNAME=${config.sops.placeholder."slskd/SLSKD_USERNAME"}
+      SLSKD_PASSWORD=${config.sops.placeholder."slskd/SLSKD_PASSWORD"}
+      SLSKD_API_KEY=${config.sops.placeholder."slskd/SLSKD_API_KEY"}
+      SLSKD_SLSK_USERNAME=${config.sops.placeholder."slskd/SOULSEEK_USERNAME"}
+      SLSKD_SLSK_PASSWORD=${config.sops.placeholder."slskd/SOULSEEK_PASSWORD"}
+    '';
   };
-  homelab.doppler.consumers = [ "slskd" ];
 
   services.slskd = {
     enable = true;
     user = "media";
     group = "media";
-    environmentFile = config.homelab.doppler.secrets."slskd.env".path;
+    environmentFile = config.sops.templates."slskd.env".path;
     settings = {
       directories = {
         downloads = "/tank/media/downloads/soulseek";

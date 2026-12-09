@@ -22,25 +22,25 @@ let
   hardened = [ "--cap-drop=ALL" "--security-opt=no-new-privileges" ];
 in
 {
-  # Doppler keys: NAVIDROME_USER/NAVIDROME_PASS (Navidrome admin used by Octo), LASTFM_API_KEY,
-  # LIDARR_API_KEY (the cellarr API key), SLSKD_USERNAME/SLSKD_PASSWORD (slskd login) exist;
-  # NTFY_URL is to be added.
-  homelab.doppler.secrets."octo.env" = {
-    keys = [
-      "NAVIDROME_USER" "NAVIDROME_PASS" "SLSKD_USERNAME" "SLSKD_PASSWORD"
-      "LIDARR_API_KEY" "LASTFM_API_KEY" "NTFY_URL"
-    ];
-    rename = {
-      NAVIDROME_USER = "Subsonic__AdminUsername";
-      NAVIDROME_PASS = "Subsonic__AdminPassword";
-      SLSKD_USERNAME = "Soulseek__Username";
-      SLSKD_PASSWORD = "Soulseek__Password";
-      LIDARR_API_KEY = "Lidarr__ApiKey";
-      LASTFM_API_KEY = "LastFm__ApiKey";
-      NTFY_URL = "Notifications__NtfyUrl";
-    };
+  # Groups: octo (NAVIDROME_USER/NAVIDROME_PASS = the Navidrome admin Octo uses, LASTFM_API_KEY exist;
+  # NTFY_URL added by hand), lidarr-api (LIDARR_API_KEY = the cellarr API key) and slskd
+  # (SLSKD_USERNAME/SLSKD_PASSWORD, the slskd login).
+  sops.secrets = lib.genAttrs [
+    "octo/NAVIDROME_USER" "octo/NAVIDROME_PASS" "octo/LASTFM_API_KEY" "octo/NTFY_URL"
+    "slskd/SLSKD_USERNAME" "slskd/SLSKD_PASSWORD" "lidarr-api/LIDARR_API_KEY"
+  ] (_: { });
+  sops.templates."octo.env" = {
+    restartUnits = [ "podman-octo.service" ];
+    content = ''
+      Subsonic__AdminUsername=${config.sops.placeholder."octo/NAVIDROME_USER"}
+      Subsonic__AdminPassword=${config.sops.placeholder."octo/NAVIDROME_PASS"}
+      Soulseek__Username=${config.sops.placeholder."slskd/SLSKD_USERNAME"}
+      Soulseek__Password=${config.sops.placeholder."slskd/SLSKD_PASSWORD"}
+      Lidarr__ApiKey=${config.sops.placeholder."lidarr-api/LIDARR_API_KEY"}
+      LastFm__ApiKey=${config.sops.placeholder."octo/LASTFM_API_KEY"}
+      Notifications__NtfyUrl=${config.sops.placeholder."octo/NTFY_URL"}
+    '';
   };
-  homelab.doppler.consumers = [ "podman-octo" ];
 
   virtualisation.oci-containers.containers = {
     octo = {
@@ -81,7 +81,7 @@ in
         Notifications__NotifyAlbumCompleted = "true";
         Notifications__NotifyLosslessFallback = "false";
       };
-      environmentFiles = [ config.homelab.doppler.secrets."octo.env".path ];
+      environmentFiles = [ config.sops.templates."octo.env".path ];
       volumes = [
         "/tank/media/library/music:/music"
         "/tank/media:/data"

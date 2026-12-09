@@ -13,19 +13,21 @@ let
   domain = config.homelab.apps.domain;
 in
 {
-  # Doppler keys LASTFM_API_KEY, LASTFM_SHARED_SECRET (navidrome-lastfm DopplerSecret).
-  homelab.doppler.secrets."navidrome.env" = {
-    keys = [ "LASTFM_API_KEY" "LASTFM_SHARED_SECRET" ];
-    rename = {
-      LASTFM_API_KEY = "ND_LASTFM_APIKEY";
-      LASTFM_SHARED_SECRET = "ND_LASTFM_SECRET";
-    };
+  # Group navidrome-lastfm: LASTFM_API_KEY, LASTFM_SHARED_SECRET.
+  sops.secrets = lib.genAttrs [
+    "navidrome-lastfm/LASTFM_API_KEY" "navidrome-lastfm/LASTFM_SHARED_SECRET"
+  ] (_: { });
+  sops.templates."navidrome.env" = {
+    restartUnits = [ "navidrome.service" ];
+    content = ''
+      ND_LASTFM_APIKEY=${config.sops.placeholder."navidrome-lastfm/LASTFM_API_KEY"}
+      ND_LASTFM_SECRET=${config.sops.placeholder."navidrome-lastfm/LASTFM_SHARED_SECRET"}
+    '';
   };
-  homelab.doppler.consumers = [ "navidrome" ];
 
   services.navidrome = {
     enable = true;
-    environmentFile = config.homelab.doppler.secrets."navidrome.env".path;
+    environmentFile = config.sops.templates."navidrome.env".path;
     settings = {
       # 0.0.0.0 so the Octo container can reach it at the podman gateway; the firewall only
       # opens 4533 to podman bridges (net.nix) and tailscale, never the LAN interface.

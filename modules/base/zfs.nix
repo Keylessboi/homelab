@@ -15,7 +15,7 @@ in
 
   # Load tank's key between import and mount. The key is /etc/zfs/keys/tank.key, a local
   # root-only file (0400) restored by the owner from the offline copy. It is deliberately
-  # not from Doppler: boot must not depend on the internet.
+  # not from the secrets file (sops-nix): the pool must unlock without it.
   systemd.services.zfs-load-key-tank = {
     description = "Load ZFS encryption key for pool tank";
     after = [ "zfs-import-tank.service" ];

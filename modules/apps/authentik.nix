@@ -12,7 +12,7 @@ let
   domain = config.homelab.apps.domain;
   tag = "2026.8.7";
   image = "ghcr.io/goauthentik/server:${tag}";
-  envFile = config.homelab.doppler.secrets."authentik.env".path;
+  envFile = config.sops.templates."authentik.env".path;
   commonEnv = {
     AUTHENTIK_POSTGRESQL__HOST = "127.0.0.1";
     AUTHENTIK_POSTGRESQL__PORT = "5432";
@@ -23,26 +23,31 @@ let
     AUTHENTIK_EMAIL__TIMEOUT = "30";
   };
   unitCommon = {
-    after = [ "postgresql-passwords.service" "doppler-secrets.service" ];
-    requires = [ "postgresql-passwords.service" "doppler-secrets.service" ];
+    after = [ "postgresql-passwords.service" ];
+    requires = [ "postgresql-passwords.service" ];
     unitConfig.RequiresMountsFor = [ "/srv/apps/authentik" ];
   };
 in
 {
-  # Doppler keys: AUTHENTIK_SECRET_KEY (to add: same value as the old cluster), AUTHENTIK_DB_PASSWORD
-  # (to add; becomes AUTHENTIK_POSTGRESQL__PASSWORD) and the shared SMTP_* keys (as in the
-  # smtp-authentik DopplerSecret). USE_TLS/USE_SSL/TIMEOUT are plain settings below: verify
-  # them against the old cluster. AUTHENTIK_BOOTSTRAP_* is not needed once the DB is restored.
-  homelab.doppler.secrets."authentik.env" = {
-    keys = [ "AUTHENTIK_SECRET_KEY" "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD" "SMTP_FROM" ];
-    rename = {
-      SMTP_HOST = "AUTHENTIK_EMAIL__HOST";
-      SMTP_PORT = "AUTHENTIK_EMAIL__PORT";
-      SMTP_USERNAME = "AUTHENTIK_EMAIL__USERNAME";
-      SMTP_PASSWORD = "AUTHENTIK_EMAIL__PASSWORD";
-      SMTP_FROM = "AUTHENTIK_EMAIL__FROM";
-    };
-    compose.AUTHENTIK_POSTGRESQL__PASSWORD = "{{AUTHENTIK_DB_PASSWORD}}";
+  # Group authentik: AUTHENTIK_SECRET_KEY (MUST equal the old cluster's value; old secret
+  # authentik/authentik-secret-key) and the SMTP_* values (old secret authentik/smtp). The DB
+  # password (authentik/AUTHENTIK_DB_PASSWORD) is declared in postgres.nix and becomes
+  # AUTHENTIK_POSTGRESQL__PASSWORD. USE_TLS/TIMEOUT are plain settings above: verify them against
+  # the old cluster. AUTHENTIK_BOOTSTRAP_* is not needed once the DB is restored.
+  sops.secrets = lib.genAttrs (map (k: "authentik/" + k) [
+    "AUTHENTIK_SECRET_KEY" "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD" "SMTP_FROM"
+  ]) (_: { });
+  sops.templates."authentik.env" = {
+    restartUnits = [ "podman-authentik-server.service" "podman-authentik-worker.service" ];
+    content = let p = config.sops.placeholder; in ''
+      AUTHENTIK_SECRET_KEY=${p."authentik/AUTHENTIK_SECRET_KEY"}
+      AUTHENTIK_EMAIL__HOST=${p."authentik/SMTP_HOST"}
+      AUTHENTIK_EMAIL__PORT=${p."authentik/SMTP_PORT"}
+      AUTHENTIK_EMAIL__USERNAME=${p."authentik/SMTP_USERNAME"}
+      AUTHENTIK_EMAIL__PASSWORD=${p."authentik/SMTP_PASSWORD"}
+      AUTHENTIK_EMAIL__FROM=${p."authentik/SMTP_FROM"}
+      AUTHENTIK_POSTGRESQL__PASSWORD=${p."authentik/AUTHENTIK_DB_PASSWORD"}
+    '';
   };
 
   virtualisation.oci-containers.containers = {

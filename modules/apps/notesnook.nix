@@ -1,6 +1,6 @@
 # Notesnook self-hosted stack as podman containers on a private network
 # (sync, identity, sse, monograph, mongo, garage). Images pinned by the digests
-# recorded from the source deployment. All config/secrets come from Doppler (rendered env files).
+# recorded from the source deployment. All config/secrets come from sops (rendered env files).
 # TODO: the exact env var set was not readable from the source (names only seen:
 # MONGODB_CONNECTION_STRING, NOTESNOOK_API_SECRET, SMTP_*, GARAGE_*); verify each
 # container's environment against the upstream notesnook-sync self-host compose.
@@ -8,7 +8,7 @@
 let
   domain = config.homelab.apps.domain;
   net = "notesnook";
-  secret = name: config.homelab.doppler.secrets.${name}.path;
+  secret = name: config.sops.templates.${name}.path;
   # MongoDB runs in this stack (replica set rs0), so the connection string is not a secret.
   mongoUrl = "mongodb://notesnook-db:27017/?replicaSet=rs0";
   common = {
@@ -25,43 +25,60 @@ let
   };
 in
 {
-  # Doppler keys (notesnook DopplerSecret): NOTESNOOK_API_SECRET, NOTESNOOK_GARAGE_ACCESS_KEY,
-  # NOTESNOOK_GARAGE_SECRET_KEY, NOTESNOOK_GARAGE_RPC_SECRET, NOTESNOOK_GARAGE_ADMIN_TOKEN and
-  # the shared SMTP_* keys. The target env var names below are the upstream self-host names;
-  # TODO verify them (see the note at the top of this file).
-  homelab.doppler.secrets = {
+  # Group notesnook: NOTESNOOK_API_SECRET, NOTESNOOK_GARAGE_ACCESS_KEY, NOTESNOOK_GARAGE_SECRET_KEY,
+  # NOTESNOOK_GARAGE_RPC_SECRET, NOTESNOOK_GARAGE_ADMIN_TOKEN and SMTP_HOST/PORT/USERNAME/PASSWORD.
+  # The target env var names below are the upstream self-host names; TODO verify them (see the
+  # note at the top of this file).
+  sops.secrets = lib.genAttrs (map (k: "notesnook/" + k) [
+    "NOTESNOOK_API_SECRET" "NOTESNOOK_GARAGE_ACCESS_KEY" "NOTESNOOK_GARAGE_SECRET_KEY"
+    "NOTESNOOK_GARAGE_RPC_SECRET" "NOTESNOOK_GARAGE_ADMIN_TOKEN"
+    "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD"
+  ]) (_: { });
+  sops.templates = let p = config.sops.placeholder; in {
     "notesnook-sync.env" = {
-      keys = [
-        "NOTESNOOK_API_SECRET" "NOTESNOOK_GARAGE_ACCESS_KEY" "NOTESNOOK_GARAGE_SECRET_KEY"
-        "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD"
-      ];
-      rename = {
-        NOTESNOOK_API_SECRET = "NOTESNOOK_API_SECRET";
-        NOTESNOOK_GARAGE_ACCESS_KEY = "S3_ACCESS_KEY_ID";
-        NOTESNOOK_GARAGE_SECRET_KEY = "S3_ACCESS_KEY";
-      };
-      compose.MONGODB_CONNECTION_STRING = mongoUrl;
+      restartUnits = [ "podman-notesnook-sync.service" ];
+      content = ''
+        NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
+        S3_ACCESS_KEY_ID=${p."notesnook/NOTESNOOK_GARAGE_ACCESS_KEY"}
+        S3_ACCESS_KEY=${p."notesnook/NOTESNOOK_GARAGE_SECRET_KEY"}
+        SMTP_HOST=${p."notesnook/SMTP_HOST"}
+        SMTP_PORT=${p."notesnook/SMTP_PORT"}
+        SMTP_USERNAME=${p."notesnook/SMTP_USERNAME"}
+        SMTP_PASSWORD=${p."notesnook/SMTP_PASSWORD"}
+        MONGODB_CONNECTION_STRING=${mongoUrl}
+      '';
     };
     "notesnook-identity.env" = {
-      keys = [ "NOTESNOOK_API_SECRET" ];
-      compose.MONGODB_CONNECTION_STRING = mongoUrl;
+      restartUnits = [ "podman-notesnook-identity.service" ];
+      content = ''
+        NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
+        MONGODB_CONNECTION_STRING=${mongoUrl}
+      '';
     };
-    "notesnook-sse.env".keys = [ "NOTESNOOK_API_SECRET" ];
+    "notesnook-sse.env" = {
+      restartUnits = [ "podman-notesnook-sse.service" ];
+      content = ''
+        NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
+      '';
+    };
     "notesnook-monograph.env" = {
-      keys = [ "NOTESNOOK_API_SECRET" ];
-      compose.MONGODB_CONNECTION_STRING = mongoUrl;
+      restartUnits = [ "podman-notesnook-monograph.service" ];
+      content = ''
+        NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
+        MONGODB_CONNECTION_STRING=${mongoUrl}
+      '';
     };
-    # Garage config: only the secrets are from Doppler. TODO verify the rest against the
+    # Garage config: only the secrets are from sops. TODO verify the rest against the
     # source garage.toml (it was not readable when this module was written).
     "notesnook-garage.toml" = {
-      format = "template";
-      template = ''
+      restartUnits = [ "podman-notesnook-garage.service" ];
+      content = ''
         metadata_dir = "/var/lib/garage/meta"
         data_dir = "/var/lib/garage/data"
         db_engine = "lmdb"
         replication_factor = 1
         rpc_bind_addr = "0.0.0.0:3901"
-        rpc_secret = "{{NOTESNOOK_GARAGE_RPC_SECRET}}"
+        rpc_secret = "${p."notesnook/NOTESNOOK_GARAGE_RPC_SECRET"}"
 
         [s3_api]
         s3_region = "garage"
@@ -69,17 +86,10 @@ in
 
         [admin]
         api_bind_addr = "0.0.0.0:3903"
-        admin_token = "{{NOTESNOOK_GARAGE_ADMIN_TOKEN}}"
+        admin_token = "${p."notesnook/NOTESNOOK_GARAGE_ADMIN_TOKEN"}"
       '';
     };
   };
-  homelab.doppler.consumers = [
-    "podman-notesnook-garage"
-    "podman-notesnook-identity"
-    "podman-notesnook-sync"
-    "podman-notesnook-sse"
-    "podman-notesnook-monograph"
-  ];
 
   systemd.services."podman-network-${net}" = {
     description = "Podman network for Notesnook";

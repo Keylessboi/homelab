@@ -21,8 +21,8 @@ let
       # MyAnonamouse seedbox IP updater; must egress through the VPN to report its IP.
       image = "docker.io/myanonamouse/seedboxapi:20250413-0519";
       vpn = true;
-      dopplerKeys = [ "MAM_ID" ];
-      dopplerRename.MAM_ID = "mam_id";
+      # env var name = "<group>/<KEY>" in secrets/secrets.yaml
+      secretEnv.mam_id = "mam/MAM_ID";
       volumes = [ "/tank/apps/seedboxapi:/config" ];
       environment = { interval = "60"; TZ = "UTC"; };
       # TODO: the cluster mounted the session cookie as a file (/run/secrets/mam/mam-id) and ran
@@ -72,16 +72,17 @@ in
   }) defs;
 
   config = lib.mkMerge (lib.mapAttrsToList (name: d: lib.mkIf cfg.${name}.enable {
-    homelab.doppler.secrets."${name}.env" = {
-      keys = d.dopplerKeys or [ ];
-      rename = d.dopplerRename or { };
+    sops.secrets = lib.genAttrs (lib.attrValues (d.secretEnv or { })) (_: { });
+    sops.templates."${name}.env" = {
+      restartUnits = [ "podman-${name}.service" ];
+      content = lib.concatStrings (lib.mapAttrsToList
+        (env: key: "${env}=${config.sops.placeholder.${key}}\n") (d.secretEnv or { }));
     };
-    homelab.doppler.consumers = [ "podman-${name}" ];
     virtualisation.oci-containers.containers.${name} = {
       inherit (d) image volumes environment;
       ports = d.ports or [ ];
       autoStart = true;
-      environmentFiles = [ config.homelab.doppler.secrets."${name}.env".path ];
+      environmentFiles = [ config.sops.templates."${name}.env".path ];
       extraOptions =
         if d.vpn then vpnNet
         else [ "--network=${l.netName}" "--network-alias=${name}" ]

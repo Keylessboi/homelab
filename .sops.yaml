@@ -1,0 +1,12 @@
+# Public age recipients only (never private keys). The lead replaces the placeholders:
+#   host:  PUBLIC half of the dedicated host key (age-keygen on the old server, docs/install.md)
+#   owner: PUBLIC half of the owner's offline recovery key (private key never in this repo)
+keys:
+  - &host age1HOST_REPLACE
+  - &owner_recovery age1OWNER_RECOVERY_REPLACE
+creation_rules:
+  - path_regex: secrets/secrets\.yaml$
+    key_groups:
+      - age:
+          - *host
+          - *owner_recovery
