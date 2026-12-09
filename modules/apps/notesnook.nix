@@ -113,14 +113,15 @@ in
     };
   };
 
-  systemd.services = lib.genAttrs [
+  # Kept in a nested module so it merges with the network unit defined above.
+  imports = [ { systemd.services = lib.genAttrs [
     "podman-notesnook-db"
     "podman-notesnook-garage"
     "podman-notesnook-identity"
     "podman-notesnook-sync"
     "podman-notesnook-sse"
     "podman-notesnook-monograph"
-  ] (_: requiresNet);
+  ] (_: requiresNet); } ];
 
   services.caddy.virtualHosts = {
     "notes.${domain}".extraConfig = ''
