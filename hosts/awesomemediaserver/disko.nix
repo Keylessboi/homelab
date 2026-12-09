@@ -26,6 +26,12 @@ in
               mountOptions = [ "umask=0077" ];
             };
           };
+          # Raw partition for tank's L2ARC (read cache). Data from tank's
+          # encrypted datasets stays encrypted in L2ARC, so no LUKS needed.
+          # Attached by zfs-l2arc-tank.service (modules/base/zfs.nix).
+          l2arc = {
+            size = "128G";
+          };
           luks = {
             size = "100%";
             content = {

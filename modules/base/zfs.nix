@@ -41,6 +41,29 @@ in
     '';
   };
 
+  # NVMe read cache (L2ARC) for tank, persistent across reboots (OpenZFS 2.x
+  # rebuilds it at import). Idempotent: adds the partition only if missing.
+  # No SLOG: nothing writes sync-heavy to tank now (no NFS; Postgres is on rpool).
+  systemd.services.zfs-l2arc-tank = {
+    description = "Attach NVMe L2ARC to pool tank";
+    after = [ "zfs-import-tank.service" ];
+    requires = [ "zfs-import-tank.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      dev=/dev/disk/by-partlabel/disk-nvme-l2arc
+      [ -e "$dev" ] || { echo "no L2ARC partition"; exit 0; }
+      real=$(readlink -f "$dev")
+      if ${config.boot.zfs.package}/bin/zpool status -P tank | grep -q -e "$dev" -e "$real"; then
+        exit 0
+      fi
+      ${config.boot.zfs.package}/bin/zpool add tank cache "$dev"
+    '';
+  };
+
   systemd.tmpfiles.rules = [ "d /etc/zfs/keys 0700 root root -" ];
 
   services.zfs.autoScrub = {
