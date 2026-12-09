@@ -12,6 +12,9 @@ let
   domain = config.homelab.apps.domain;
 in
 {
+  # sftpgo's nixpkgs license is marked unfreeRedistributable; allow only it.
+  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "sftpgo" ];
+
   services.sftpgo = {
     enable = true;
     dataDir = "/tank/apps/files";
