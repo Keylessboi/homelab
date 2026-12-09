@@ -8,16 +8,28 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repo uses SHA-256 git objects, which actions/checkout and Nix's git
+      # fetcher do not support. Download a tarball and evaluate as a path: flake.
+      - name: Fetch source tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir src
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz -C src --strip-components=1
 
       - uses: DeterminateSystems/nix-installer-action@main
 
       - name: Generate flake.lock if missing
+        working-directory: src
         run: |
-          if [ ! -f flake.lock ]; then nix flake lock; fi
+          if [ ! -f flake.lock ]; then nix flake lock "path:$PWD"; fi
 
       - name: Flake check (no build)
-        run: nix flake check --no-build
+        working-directory: src
+        run: nix flake check --no-build "path:$PWD"
 
       - name: Evaluate host toplevel
-        run: nix eval .#nixosConfigurations.awesomemediaserver.config.system.build.toplevel.drvPath
+        working-directory: src
+        run: nix eval "path:$PWD#nixosConfigurations.awesomemediaserver.config.system.build.toplevel.drvPath"
