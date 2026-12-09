@@ -1,5 +1,5 @@
 # qui v1.30.0 (qBittorrent web UI) from namespace downloads, ghcr.io/autobrr/qui:v1.30.0.
-# Config/DB: /tank/apps/qui (the old qui-config volume) so users, OIDC settings and the
+# Config/DB: /srv/apps/qui (the old qui-config volume) so users, OIDC settings and the
 # stored qBittorrent instance carry over. The qBittorrent URL stored in qui
 # (http://qbittorrent.downloads.svc.cluster.local:8080) keeps working through an --add-host
 # entry that points at the VPN namespace address. qui does its own OIDC login against Authentik
@@ -29,7 +29,7 @@ in
       QUI__OIDC_REDIRECT_URL = "https://qui.${domain}/api/auth/oidc/callback";
     };
     environmentFiles = [ config.sops.secrets."qui/env".path ];
-    volumes = [ "/tank/apps/qui:/config" ];
+    volumes = [ "/srv/apps/qui:/config" ];
     ports = [ "127.0.0.1:7476:7476" ];
     extraOptions = [
       "--network=${l.netName}"
@@ -41,10 +41,10 @@ in
   systemd.services.podman-qui = {
     after = [ "podman-network-${l.netName}.service" ];
     requires = [ "podman-network-${l.netName}.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/qui" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/qui" ];
   };
 
-  systemd.tmpfiles.settings."10-qui"."/tank/apps/qui".d = {
+  systemd.tmpfiles.settings."10-qui"."/srv/apps/qui".d = {
     user = "media";
     group = "media";
     mode = "0750";

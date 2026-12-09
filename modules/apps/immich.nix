@@ -2,6 +2,13 @@
 # source deployment's v3.3.6, so no container fallback is needed). The module also
 # provisions redis, the `immich` database/user (peer auth over the unix socket) and
 # the vectorchord/pgvector extensions in the shared PostgreSQL (postgres.nix).
+#
+# Storage tiering: mediaLocation stays on tank (originals in library/, upload/, profile/,
+# backups/). Immich expects thumbs/ and encoded-video/ as direct children of mediaLocation
+# (each with a `.immich` marker that its startup integrity check looks for), so the two
+# small, random-read directories are bind-mounted from the NVMe dataset
+# rpool/apps/immich-cache into immich-server's mount namespace. Only immich-server touches
+# these folders (microservices are merged into it). See docs/storage.md.
 { config, lib, pkgs, ... }:
 let
   domain = config.homelab.apps.domain;
@@ -25,7 +32,43 @@ in
     group = config.services.immich.group;
     mode = "0700";
   };
-  systemd.services.immich-server.unitConfig.RequiresMountsFor = [ "/tank/apps/immich" ];
+
+  # Mount points on tank (empty directories under the bind) and the NVMe backing dirs.
+  systemd.tmpfiles.settings."10-immich-cache" = {
+    "/tank/apps/immich/library/thumbs".d = {
+      user = config.services.immich.user;
+      group = config.services.immich.group;
+      mode = "0700";
+    };
+    "/tank/apps/immich/library/encoded-video".d = {
+      user = config.services.immich.user;
+      group = config.services.immich.group;
+      mode = "0700";
+    };
+    "/srv/apps/immich-cache".d = {
+      user = config.services.immich.user;
+      group = config.services.immich.group;
+      mode = "0700";
+    };
+    "/srv/apps/immich-cache/thumbs".d = {
+      user = config.services.immich.user;
+      group = config.services.immich.group;
+      mode = "0700";
+    };
+    "/srv/apps/immich-cache/encoded-video".d = {
+      user = config.services.immich.user;
+      group = config.services.immich.group;
+      mode = "0700";
+    };
+  };
+
+  systemd.services.immich-server = {
+    unitConfig.RequiresMountsFor = [ "/tank/apps/immich" "/srv/apps/immich-cache" ];
+    serviceConfig.BindPaths = [
+      "/srv/apps/immich-cache/thumbs:${config.services.immich.mediaLocation}/thumbs"
+      "/srv/apps/immich-cache/encoded-video:${config.services.immich.mediaLocation}/encoded-video"
+    ];
+  };
 
   services.caddy.virtualHosts."immich.${domain}".extraConfig = ''
     reverse_proxy 127.0.0.1:${toString config.services.immich.port}

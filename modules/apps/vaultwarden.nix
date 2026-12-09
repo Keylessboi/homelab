@@ -15,7 +15,7 @@ in
   virtualisation.oci-containers.containers.vaultwarden = {
     image = "ghcr.io/timshel/oidcwarden:v2026.9.0-2-alpine";
     autoStart = true;
-    volumes = [ "/tank/apps/vaultwarden:/data" ];
+    volumes = [ "/srv/apps/vaultwarden:/data" ];
     environment = {
       DOMAIN = "https://vaultwarden.${domain}";
       ROCKET_ADDRESS = "127.0.0.1";
@@ -44,7 +44,7 @@ in
   systemd.services.podman-vaultwarden = {
     after = [ "postgresql-passwords.service" ];
     requires = [ "postgresql-passwords.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/vaultwarden" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/vaultwarden" ];
   };
 
   services.caddy.virtualHosts."vaultwarden.${domain}".extraConfig = ''

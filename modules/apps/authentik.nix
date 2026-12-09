@@ -22,7 +22,7 @@ let
   unitCommon = {
     after = [ "postgresql-passwords.service" ];
     requires = [ "postgresql-passwords.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/authentik" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/authentik" ];
   };
 in
 {
@@ -47,8 +47,8 @@ in
       };
       environmentFiles = [ envFile ];
       volumes = [
-        "/tank/apps/authentik/media:/media"
-        "/tank/apps/authentik/templates:/templates"
+        "/srv/apps/authentik/media:/media"
+        "/srv/apps/authentik/templates:/templates"
       ];
       extraOptions = [ "--network=host" ];
     };
@@ -62,9 +62,9 @@ in
       };
       environmentFiles = [ envFile ];
       volumes = [
-        "/tank/apps/authentik/media:/media"
-        "/tank/apps/authentik/templates:/templates"
-        "/tank/apps/authentik/certs:/certs"
+        "/srv/apps/authentik/media:/media"
+        "/srv/apps/authentik/templates:/templates"
+        "/srv/apps/authentik/certs:/certs"
       ];
       extraOptions = [ "--network=host" ];
     };
@@ -74,10 +74,10 @@ in
   systemd.services.podman-authentik-worker = unitCommon;
 
   systemd.tmpfiles.settings."10-authentik" = lib.genAttrs [
-    "/tank/apps/authentik"
-    "/tank/apps/authentik/media"
-    "/tank/apps/authentik/templates"
-    "/tank/apps/authentik/certs"
+    "/srv/apps/authentik"
+    "/srv/apps/authentik/media"
+    "/srv/apps/authentik/templates"
+    "/srv/apps/authentik/certs"
   ] (_: {
     d = { user = "root"; group = "root"; mode = "0755"; };
   });

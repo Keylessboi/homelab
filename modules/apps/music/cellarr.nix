@@ -28,7 +28,7 @@ let
   unitDeps = {
     after = [ "podman-network-${l.netName}.service" ];
     requires = [ "podman-network-${l.netName}.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/cellarr" "/tank/media" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/cellarr" "/tank/media" ];
   };
   user = "1000:1001"; # media:media (the cluster ran uid/gid 1000:1000; chown the migrated dirs)
 in
@@ -59,7 +59,7 @@ in
       };
       environmentFiles = [ config.sops.secrets."cellarr/env".path ];
       volumes = [
-        "/tank/apps/cellarr/data:/cellarr"
+        "/srv/apps/cellarr/data:/cellarr"
         # Whole media dataset as /data so hardlinks work; /data/media -> library and
         # /data/torrents -> downloads/torrents are symlinks inside it (net.nix).
         "/tank/media:/data"
@@ -90,7 +90,7 @@ in
       };
       environmentFiles = [ config.sops.secrets."cellarr/sidecar.env".path ];
       volumes = [
-        "/tank/apps/cellarr/sidecar-config:/config"
+        "/srv/apps/cellarr/sidecar-config:/config"
         "/tank/media/downloads/torrents:/data/torrents"
       ];
       dependsOn = [ "cellarr" ];
@@ -119,7 +119,7 @@ in
       };
       environmentFiles = [ config.sops.secrets."lidarr-downloader/env".path ];
       volumes = [
-        "/tank/apps/cellarr/lidarr-downloader:/config"
+        "/srv/apps/cellarr/lidarr-downloader:/config"
         "/tank/media/library/music:/music"
         "/tank/media/downloads/torrents/youtube:/downloads"
       ];
@@ -166,10 +166,10 @@ in
   };
 
   systemd.tmpfiles.settings."10-cellarr" = {
-    "/tank/apps/cellarr".d = { user = "media"; group = "media"; mode = "0755"; };
-    "/tank/apps/cellarr/data".d = { user = "media"; group = "media"; mode = "0755"; };
-    "/tank/apps/cellarr/sidecar-config".d = { user = "media"; group = "media"; mode = "0755"; };
-    "/tank/apps/cellarr/lidarr-downloader".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/cellarr".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/cellarr/data".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/cellarr/sidecar-config".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/cellarr/lidarr-downloader".d = { user = "media"; group = "media"; mode = "0755"; };
     "/tank/media/downloads/torrents/cellarr-sidecar-staging".d = { user = "media"; group = "media"; mode = "0775"; };
     "/tank/media/downloads/torrents/youtube".d = { user = "media"; group = "media"; mode = "0775"; };
   };

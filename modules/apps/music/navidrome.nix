@@ -1,4 +1,4 @@
-# Navidrome from nixpkgs (0.65.0, identical to source). State on /tank/apps/navidrome/data is
+# Navidrome from nixpkgs (0.65.0, identical to source). State on /srv/apps/navidrome/data is
 # the migrated navidrome-data-nas-tank volume (navidrome.db: users, passwords, playlists, stars),
 # so existing accounts keep working. The library is bind-mounted read-only at /music inside the
 # service's mount namespace because the database stores the library root as /music.
@@ -28,8 +28,8 @@ in
       Address = "0.0.0.0";
       Port = 4533;
       MusicFolder = "/music";
-      DataFolder = "/tank/apps/navidrome/data";
-      CacheFolder = "/tank/apps/navidrome/cache";
+      DataFolder = "/srv/apps/navidrome/data";
+      CacheFolder = "/srv/apps/navidrome/cache";
       LogLevel = "info";
       ScanSchedule = "168h";
       Scanner.PurgeMissing = "full";
@@ -49,7 +49,7 @@ in
       SupplementaryGroups = [ "media" ];
       BindReadOnlyPaths = [ "/tank/media/library/music:/music" ];
     };
-    unitConfig.RequiresMountsFor = [ "/tank/apps/navidrome" "/tank/media/library/music" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/navidrome" "/tank/media/library/music" ];
   };
 
   services.caddy.virtualHosts."navidrome.${domain}".extraConfig = l.protectedSite {

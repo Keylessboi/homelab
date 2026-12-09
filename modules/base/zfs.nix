@@ -92,6 +92,22 @@ in
         autosnap = true;
         autoprune = true;
       };
+      # NVMe app state (rpool has no redundancy): hourly snapshots, replicated by syncoid.
+      nvme = {
+        hourly = 24;
+        daily = 14;
+        monthly = 0;
+        autosnap = true;
+        autoprune = true;
+      };
+      # Replicas on tank receive their snapshots from syncoid; only prune them here.
+      replica = {
+        hourly = 24;
+        daily = 14;
+        monthly = 0;
+        autosnap = false;
+        autoprune = true;
+      };
       bulk = {
         hourly = 0;
         daily = 7;
@@ -105,13 +121,70 @@ in
         useTemplate = [ "apps" ];
         recursive = true;
       };
+      "rpool/apps" = {
+        useTemplate = [ "nvme" ];
+        recursive = true;
+      };
       "rpool/postgres" = {
         useTemplate = [ "apps" ];
+      };
+      "tank/replicas/rpool" = {
+        useTemplate = [ "replica" ];
+        recursive = true;
       };
       "tank/media" = {
         useTemplate = [ "bulk" ];
       };
     };
+  };
+
+  # Hourly local replication of the NVMe (single device, no redundancy) to tank, which is
+  # mirrored and natively encrypted: the received datasets inherit tank's encryption.
+  # Plain (non-raw) send because rpool itself is not ZFS-encrypted. Received with -u and
+  # under a mountpoint=none parent so replicas never mount over /srv/apps or /var/lib.
+  # rpool/scratch is deliberately not replicated. Restore: docs/storage.md.
+  services.syncoid = {
+    enable = true;
+    interval = "hourly";
+    commands = {
+      "rpool/apps" = {
+        target = "tank/replicas/rpool/apps";
+        recursive = true;
+        recvOptions = "u";
+      };
+      "rpool/postgres" = {
+        target = "tank/replicas/rpool/postgres";
+        recursive = true;
+        recvOptions = "u";
+      };
+    };
+  };
+
+  # Parent datasets for the replicas (tank must be unlocked first).
+  systemd.services.zfs-replicas-parent = {
+    description = "Create tank/replicas/rpool for syncoid";
+    after = [ "zfs-load-key-tank.service" "zfs-mount.service" ];
+    requires = [ "zfs-load-key-tank.service" ];
+    before = [ "syncoid-rpool-apps.service" "syncoid-rpool-postgres.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${zfs} list -H tank/replicas >/dev/null 2>&1 \
+        || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas
+      ${zfs} list -H tank/replicas/rpool >/dev/null 2>&1 \
+        || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas/rpool
+    '';
+  };
+  systemd.services.syncoid-rpool-apps = {
+    after = [ "zfs-replicas-parent.service" ];
+    requires = [ "zfs-replicas-parent.service" ];
+  };
+  systemd.services.syncoid-rpool-postgres = {
+    after = [ "zfs-replicas-parent.service" ];
+    requires = [ "zfs-replicas-parent.service" ];
   };
 
   # Disk health. Notification hook is a stub: smartd only logs/walls for now.

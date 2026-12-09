@@ -7,7 +7,7 @@
 # values stored in Octo's config (/app/config) keep working. None of them used the VPN in the
 # cluster (no proxy env; Octo talks to slskd inside the VPN namespace over the namespace
 # address), so none joins the airvpn namespace. Octo's config/db (the Subsonic admin link,
-# generated playlists, ...) is the migrated /tank/apps/octo/config directory: no new passwords.
+# generated playlists, ...) is the migrated /srv/apps/octo/config directory: no new passwords.
 { config, lib, ... }:
 let
   l = import ../lib.nix { inherit lib; };
@@ -17,7 +17,7 @@ let
   unitDeps = {
     after = [ "podman-network-${l.netName}.service" ];
     requires = [ "podman-network-${l.netName}.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/octo" "/tank/media" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/octo" "/tank/media" ];
   };
   hardened = [ "--cap-drop=ALL" "--security-opt=no-new-privileges" ];
 in
@@ -70,7 +70,7 @@ in
       volumes = [
         "/tank/media/library/music:/music"
         "/tank/media:/data"
-        "/tank/apps/octo/config:/app/config"
+        "/srv/apps/octo/config:/app/config"
       ];
       ports = [ "127.0.0.1:5274:8080" ];
       dependsOn = [ "octo-yt-dlp-shim" ];
@@ -130,8 +130,8 @@ in
   };
 
   systemd.tmpfiles.settings."10-octo" = {
-    "/tank/apps/octo".d = { user = "media"; group = "media"; mode = "0755"; };
-    "/tank/apps/octo/config".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/octo".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/octo/config".d = { user = "media"; group = "media"; mode = "0755"; };
   };
 
   # octo.<domain>: the whole site behind Authentik forward auth except the Subsonic API

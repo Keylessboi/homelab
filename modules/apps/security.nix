@@ -99,6 +99,7 @@ in
       extraConfig = rateLimitSnippet (lib.replaceStrings [ "." ] [ "_" ] host) cfg.rateLimit;
     });
     systemd.services.caddy.serviceConfig.UMask = "0027";
+    systemd.services.crowdsec.unitConfig.RequiresMountsFor = [ "/srv/apps/crowdsec" ];
 
     # CrowdSec engine + local API on loopback; no Central API (as before).
     services.crowdsec = {
@@ -115,6 +116,8 @@ in
         "crowdsecurity/whitelist-good-actors"
       ];
       settings = {
+        # Decisions DB, hub and local API credentials on the NVMe dataset rpool/apps/crowdsec.
+        config.config_paths.data_dir = "/srv/apps/crowdsec/data";
         acquisitions = [
           {
             source = "file";

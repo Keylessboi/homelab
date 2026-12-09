@@ -20,10 +20,13 @@ let
     autoStart = true;
     extraOptions = [ "--network=${net}" ];
   };
+  # Hot small random-I/O state (mongo) lives on the NVMe; Garage object data (attachments)
+  # and its metadata/identity keys stay on tank.
+  mongoDir = "/srv/apps/notesnook-mongo";
   requiresNet = {
     after = [ "podman-network-${net}.service" ];
     requires = [ "podman-network-${net}.service" ];
-    unitConfig.RequiresMountsFor = [ "/tank/apps/notesnook" ];
+    unitConfig.RequiresMountsFor = [ "/tank/apps/notesnook" mongoDir ];
   };
 in
 {
@@ -52,7 +55,7 @@ in
   };
 
   systemd.tmpfiles.settings."10-notesnook" = lib.genAttrs [
-    "/tank/apps/notesnook/mongo"
+    mongoDir
     "/tank/apps/notesnook/garage"
     "/tank/apps/notesnook/garage/meta"
     "/tank/apps/notesnook/garage/data"
@@ -68,7 +71,7 @@ in
   virtualisation.oci-containers.containers = {
     notesnook-db = common // {
       image = "docker.io/library/mongo:8.0.32@sha256:d0d926f94df099bff534b7ee5b5986458131a22489dfff8664509af0c1e2ca9c";
-      volumes = [ "/tank/apps/notesnook/mongo:/data/db" ];
+      volumes = [ "${mongoDir}:/data/db" ];
       # TODO: upstream self-host runs mongo as a single-node replica set (rs0) and
       # needs `rs.initiate()` once; confirm against the source StatefulSet.
       cmd = [ "--replSet" "rs0" "--bind_ip_all" ];

@@ -19,7 +19,7 @@
     settings = {
       directories = {
         downloads = "/tank/media/downloads/soulseek";
-        incomplete = "/tank/apps/slskd/incomplete";
+        incomplete = "/srv/scratch/slskd-incomplete";
       };
       soulseek = {
         listen_port = 6874;
@@ -37,22 +37,22 @@
     };
   };
 
-  # The module hard-codes StateDirectory=slskd (/var/lib/slskd); keep app state on tank.
+  # The module hard-codes StateDirectory=slskd (/var/lib/slskd); keep app state on the NVMe (rpool/apps/slskd).
   systemd.services.slskd = {
     vpnConfinement = {
       enable = true;
       vpnNamespace = "airvpn";
     };
     serviceConfig = {
-      BindPaths = [ "/tank/apps/slskd:/var/lib/slskd" ];
-      ReadWritePaths = [ "/tank/apps/slskd" ];
+      BindPaths = [ "/srv/apps/slskd:/var/lib/slskd" ];
+      ReadWritePaths = [ "/srv/apps/slskd" "/srv/scratch/slskd-incomplete" ];
     };
-    unitConfig.RequiresMountsFor = [ "/tank/apps/slskd" "/tank/media" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/slskd" "/srv/scratch" "/tank/media" ];
   };
 
   systemd.tmpfiles.settings."10-slskd" = {
-    "/tank/apps/slskd".d = { user = "media"; group = "media"; mode = "0750"; };
-    "/tank/apps/slskd/incomplete".d = { user = "media"; group = "media"; mode = "0750"; };
+    "/srv/apps/slskd".d = { user = "media"; group = "media"; mode = "0750"; };
+    "/srv/scratch/slskd-incomplete".d = { user = "media"; group = "media"; mode = "0750"; };
     "/tank/media/downloads/soulseek".d = { user = "media"; group = "media"; mode = "0775"; };
   };
 }

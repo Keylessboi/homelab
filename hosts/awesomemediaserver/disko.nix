@@ -92,6 +92,68 @@ in
           mountpoint = "/var/lib/postgresql";
           options.recordsize = "16K";
         };
+        # Hot, small, random-I/O app state (see docs/storage.md). Snapshotted by
+        # sanoid and replicated hourly to tank/replicas/rpool by syncoid.
+        apps = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps";
+          options.recordsize = "16K";
+        };
+        "apps/immich-cache" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/immich-cache";
+        };
+        "apps/notesnook-mongo" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/notesnook-mongo";
+        };
+        "apps/navidrome" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/navidrome";
+        };
+        "apps/cellarr" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/cellarr";
+        };
+        "apps/octo" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/octo";
+        };
+        "apps/qbittorrent" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/qbittorrent";
+        };
+        "apps/slskd" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/slskd";
+        };
+        "apps/qui" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/qui";
+        };
+        "apps/authentik" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/authentik";
+        };
+        "apps/vaultwarden" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/vaultwarden";
+        };
+        "apps/crowdsec" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/crowdsec";
+        };
+        "apps/caddy" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/caddy";
+        };
+        # In-progress downloads (qBittorrent temp path, slskd incomplete). Large
+        # sequential writes, disposable: not snapshotted, not replicated.
+        scratch = {
+          type = "zfs_fs";
+          mountpoint = "/srv/scratch";
+          options.recordsize = "1M";
+        };
       };
     };
   };

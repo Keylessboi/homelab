@@ -36,12 +36,12 @@ let
     applemusic-wrapper = {
       # Apple Music wrapper-lite (port 8080). TODO: image wrapper-lite-src:0.1.0 is a local build in
       # the cluster (not in a registry); also needs WRAPPER_DEVICE_INFO and the logged-in state dir
-      # (old PVC applemusic-wrapper-state -> /tank/apps/cellarr/applemusic-wrapper-state), command:
+      # (old PVC applemusic-wrapper-state -> /srv/apps/cellarr/applemusic-wrapper-state), command:
       # /app/wrapper-lite-rootless --host 0.0.0.0 --port 8080 --device-info "$WRAPPER_DEVICE_INFO"
       # --base-dir /data/data/com.apple.android.music/files
       image = "localhost/wrapper-lite-src:0.1.0";
       vpn = false;
-      volumes = [ "/tank/apps/cellarr/applemusic-wrapper-state:/app/rootfs/data/data/com.apple.android.music/files" ];
+      volumes = [ "/srv/apps/cellarr/applemusic-wrapper-state:/app/rootfs/data/data/com.apple.android.music/files" ];
       environment = { };
       aliases = [ "applemusic-wrapper.applemusic-wrapper.svc.cluster.local" ];
     };

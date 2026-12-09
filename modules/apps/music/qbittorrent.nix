@@ -4,6 +4,9 @@
 # torrent after 14 days even if it was never imported. The seed-reaper timer
 # (reapers.nix) removes torrent + files only after import AND 14 days of seeding
 # (30 days on protected trackers). Import is by hardlink (same dataset /tank/media).
+# In-progress data lives on the NVMe scratch dataset (rpool/scratch, /srv/scratch);
+# finished torrents are moved to /tank/media/downloads/torrents (a cross-dataset copy,
+# but the final location is the same tank dataset as the library, so imports hardlink).
 # Queueing limits are carried over from the old pod's init script (HDD mirror IOPS
 # protection); the protected-forcestart timer keeps private-tracker torrents announcing.
 { config, lib, ... }:
@@ -30,7 +33,7 @@ in
       [BitTorrent]
       Session\DefaultSavePath=/tank/media/downloads/torrents
       Session\TempPathEnabled=true
-      Session\TempPath=/tank/media/downloads/torrents/.incomplete
+      Session\TempPath=/srv/scratch/qbittorrent
       Session\Port=42399
       Session\GlobalMaxRatio=-1
       Session\GlobalMaxSeedingMinutes=-1
@@ -54,14 +57,15 @@ in
     enable = true;
     user = "media";
     group = "media";
-    profileDir = "/tank/apps/qbittorrent";
+    profileDir = "/srv/apps/qbittorrent";
     webuiPort = 8080;
     torrentingPort = 42399;
     configFile = tpl.path;
   };
 
   systemd.tmpfiles.settings."10-qbittorrent" = {
-    "/tank/apps/qbittorrent".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/apps/qbittorrent".d = { user = "media"; group = "media"; mode = "0755"; };
+    "/srv/scratch/qbittorrent".d = { user = "media"; group = "media"; mode = "0775"; };
     "/tank/media/downloads/torrents".d = { user = "media"; group = "media"; mode = "0775"; };
   };
 
@@ -70,7 +74,7 @@ in
       enable = true;
       vpnNamespace = "airvpn";
     };
-    unitConfig.RequiresMountsFor = [ "/tank/apps/qbittorrent" "/tank/media" ];
+    unitConfig.RequiresMountsFor = [ "/srv/apps/qbittorrent" "/srv/scratch" "/tank/media" ];
     restartTriggers = [ tpl.content ];
   };
 }
