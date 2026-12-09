@@ -2,8 +2,8 @@
 #   host:  PUBLIC half of the dedicated host key (age-keygen on the old server, docs/install.md)
 #   owner: PUBLIC half of the owner's offline recovery key (private key never in this repo)
 keys:
-  - &host age1HOST_REPLACE
-  - &owner_recovery age1OWNER_RECOVERY_REPLACE
+  - &host age1wwppsmqj95avfvg6w8ckrjqjc9gsw9c0kn2g8xeyeet9ty6gsc6st9f2kr
+  - &owner_recovery age14cwxkp7yfzyzv28a4ldkaa44rf2lwt3sxnpkfwpqnv48z03a65gqdda7a6
 creation_rules:
   - path_regex: secrets/secrets\.yaml$
     key_groups:
