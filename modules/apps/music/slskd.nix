@@ -1,11 +1,8 @@
 # slskd from nixpkgs (0.26.2, same as source), confined to the airvpn namespace,
 # running as media. Soulseek downloads land in /tank/media/downloads/soulseek and are
 # imported by MOVE (see retention.nix for the cleanup of anything left behind).
+# The web UI is not published on a public hostname (it never was); use the host port 5030.
 { config, lib, ... }:
-let
-  domain = config.homelab.apps.domain;
-  nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
-in
 {
   # Expected variables (names only): SLSKD_SLSK_USERNAME, SLSKD_SLSK_PASSWORD,
   # SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (if Lidarr/octo use the API).
@@ -58,9 +55,4 @@ in
     "/tank/apps/slskd/incomplete".d = { user = "media"; group = "media"; mode = "0750"; };
     "/tank/media/downloads/soulseek".d = { user = "media"; group = "media"; mode = "0775"; };
   };
-
-  services.caddy.virtualHosts."slskd.${domain}".extraConfig = ''
-    tls internal
-    reverse_proxy ${nsAddr}:5030
-  '';
 }

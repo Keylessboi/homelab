@@ -17,15 +17,26 @@ in
     autoStart = true;
     volumes = [ "/tank/apps/vaultwarden:/data" ];
     environment = {
-      DOMAIN = "https://vault.${domain}";
+      DOMAIN = "https://vaultwarden.${domain}";
       ROCKET_ADDRESS = "127.0.0.1";
       ROCKET_PORT = "8222";
+      WEBSOCKET_ENABLED = "true";
       SIGNUPS_ALLOWED = "false";
-      # TODO: confirm remaining non-secret env (SSO_ENABLED, SSO_AUTHORITY,
-      # SSO_CLIENT_ID, SMTP_*) against the source; secrets belong in the env file.
+      SMTP_FROM_NAME = "Vaultwarden";
+      SMTP_SECURITY = "starttls";
+      PUSH_ENABLED = "true";
+      SSO_ENABLED = "true";
+      SSO_ONLY = "false";
+      SSO_SIGNUPS_ALLOWED = "true";
+      SSO_SIGNUPS_MATCH_EMAIL = "true";
+      SSO_SCOPES = "email profile openid offline_access";
+      SSO_AUTHORITY = "https://authentik.${domain}/application/o/vaultwarden/";
     };
     # Expected contents (names only): DATABASE_URL=postgresql://vaultwarden:<pw>@127.0.0.1:5432/vaultwarden
-    # (<pw> must equal secret postgres/vaultwarden-password), ADMIN_TOKEN, SSO_CLIENT_SECRET.
+    # (<pw> must equal secret postgres/vaultwarden-password), SSO_CLIENT_ID,
+    # SSO_CLIENT_SECRET, SMTP_HOST/PORT/USERNAME/PASSWORD/FROM, PUSH_INSTALLATION_ID,
+    # PUSH_INSTALLATION_KEY, and whatever the old deployment used for the admin page
+    # (ADMIN_TOKEN, or DISABLE_ADMIN_TOKEN=true as before).
     environmentFiles = [ config.sops.secrets."vaultwarden/env".path ];
     extraOptions = [ "--network=host" ];
   };
@@ -36,8 +47,7 @@ in
     unitConfig.RequiresMountsFor = [ "/tank/apps/vaultwarden" ];
   };
 
-  services.caddy.virtualHosts."vault.${domain}".extraConfig = ''
-    tls internal
+  services.caddy.virtualHosts."vaultwarden.${domain}".extraConfig = ''
     reverse_proxy 127.0.0.1:8222
   '';
 }

@@ -1,0 +1,99 @@
+# The cluster's python CronJobs as systemd services + timers running the SAME scripts
+# (modules/apps/music/scripts/, copied from the ConfigMaps; the private-tracker default list
+# was removed from the scripts and comes from the sops env file instead). Same schedules.
+#
+#   seed-reaper                 05:40 daily  remove music torrents (+files) once imported
+#                                            (hardlinked into the library) AND seeded
+#                                            14 days (30 days on protected trackers).
+#                                            The cluster ran this as a DRY RUN (APPLY=0,
+#                                            ratio >= 1.0); the owner policy replaces both.
+#   qbit-stalled-reaper         every 15 min remove stalledDL torrents after STALL_HOURS
+#   qbit-dead-pruner            every 30 min remove dead swarms (checks the Lidarr queue first)
+#   qbit-protected-forcestart   every 10 min force-start protected-tracker torrents so the
+#                                            queue never stops them announcing
+#   lidarr-slskd-stale-reaper   every 30 min drop Soulseek queue entries queued at 0% for 7 days
+#                                            (queue hygiene; NOT the import cleanup, see retention.nix)
+#
+# Shared env file (secret music/reapers.env, names only): QBIT_USER, QBIT_PASS, LIDARR_API_KEY
+# (the cellarr API key), PROTECTED_TRACKERS (comma separated tracker domains to protect).
+{ config, lib, pkgs, ... }:
+let
+  nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
+  envFile = config.sops.secrets."music/reapers.env".path;
+
+  mk = name: { script, calendar, env ? { }, description }: {
+    services.${name} = {
+      inherit description;
+      after = [ "airvpn.service" "podman-cellarr.service" ];
+      unitConfig.RequiresMountsFor = [ "/tank/media" ];
+      environment = {
+        QBIT_URL = "http://${nsAddr}:8080";
+        LIDARR_URL = "http://127.0.0.1:8686";
+        PYTHONDONTWRITEBYTECODE = "1";
+      } // env;
+      serviceConfig = {
+        Type = "oneshot";
+        User = "media";
+        Group = "media";
+        EnvironmentFile = envFile;
+        ExecStart = "${pkgs.python3}/bin/python3 -u ${script}";
+        Nice = 10;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+      };
+    };
+    timers.${name} = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = calendar;
+        Persistent = true;
+      };
+    };
+  };
+
+  jobs = [
+    (mk "seed-reaper" {
+      description = "Remove imported music torrents after the seeding window";
+      script = ./scripts/seed-reaper.py;
+      calendar = "*-*-* 05:40:00";
+      env = {
+        QBIT_CATEGORY = "music";
+        MIN_RATIO = "0";
+        MIN_SEED_DAYS = "14";
+        PROTECTED_MIN_SEED_DAYS = "30";
+        APPLY = "1";
+      };
+    })
+    (mk "qbit-stalled-reaper" {
+      description = "Remove stalled downloading torrents";
+      script = ./scripts/qbit-stalled-reaper.py;
+      calendar = "*:0/15";
+      env = { STALL_HOURS = "3"; STALLED_STATES = "stalledDL"; APPLY = "1"; };
+    })
+    (mk "qbit-dead-pruner" {
+      description = "Prune dead torrent swarms";
+      script = ./scripts/qbit-dead-pruner.py;
+      calendar = "*:0/30";
+      env = { APPLY = "true"; DEAD_HOURS = "6"; META_HOURS = "24"; DEAD_PCT = "10"; MAX_REMOVE = "25"; };
+    })
+    (mk "qbit-protected-forcestart" {
+      description = "Force-start protected-tracker torrents";
+      script = ./scripts/qbit-protected-forcestart.py;
+      calendar = "*:0/10";
+    })
+    (mk "lidarr-slskd-stale-reaper" {
+      description = "Remove stale queued Soulseek entries from the Lidarr-compatible queue";
+      script = ./scripts/lidarr-slskd-stale-reaper.py;
+      calendar = "*:0/30";
+      env = { CLIENT_NAME = "Slskd2"; STALE_DAYS = "7"; MAX_REMOVE = "40"; APPLY = "true"; };
+    })
+  ];
+in
+{
+  sops.secrets."music/reapers.env" = { owner = "root"; mode = "0400"; };
+
+  systemd.services = lib.mkMerge (map (j: j.services) jobs);
+  systemd.timers = lib.mkMerge (map (j: j.timers) jobs);
+}

@@ -1,11 +1,14 @@
-# Unpackaged helpers from the source deployment as podman containers. Every one is
-# DISABLED by default (homelab.music.custom.<name>.enable) because their configuration
-# was not readable from the source (env names only) and some image refs are incomplete.
+# Optional helpers from the old qBittorrent pod and the Apple Music stack, as podman containers.
+# Every one is DISABLED by default (homelab.music.custom.<name>.enable): configuration was not
+# readable from the source (env names only) and the Apple Music images are local builds.
+# Ported elsewhere and ENABLED: cellarr (+sidecar), lidarr-downloader, lucida-solver
+# (cellarr.nix), octo stack (octo.nix), qui (qui.nix).
 # Containers needing the VPN join the airvpn network namespace created by VPN-Confinement
 # (podman --network=ns:/run/netns/airvpn); the host reaches them at the namespace address.
 # Spatial audio (spatial-sidecar) is retired and intentionally not ported.
 { config, lib, ... }:
 let
+  l = import ../lib.nix { inherit lib; };
   cfg = config.homelab.music.custom;
   vpnNet = [ "--network=ns:/run/netns/airvpn" ];
   vpnUnit = {
@@ -14,49 +17,50 @@ let
   };
 
   defs = {
-    octo = {
-      # Subsonic downloader/proxy. TODO: env (Soulseek URL/key, Lidarr, Last.fm, ntfy,
-      # Subsonic) and data path unknown; talks to slskd inside the namespace -> join VPN.
-      image = "ghcr.io/winters27/octo:2026.11.15";
-      vpn = true;
-      volumes = [ "/tank/apps/octo:/config" ];
-    };
-    lidarr-downloader = {
-      # TODO: source tag unknown (image angrido/lidarr-downloader); pin a tag/digest.
-      image = "docker.io/angrido/lidarr-downloader:latest";
-      vpn = false;
-      volumes = [ "/tank/media/downloads:/downloads" ];
-    };
-    cellarr = {
-      # TODO: source ref is a digest of ghcr.io/keylessboi/cellarr that was only seen
-      # truncated; replace with the full digest or a tag. Sidecar hotio lidarr not ported.
-      image = "ghcr.io/keylessboi/cellarr:latest";
-      vpn = false;
-      volumes = [ "/tank/apps/cellarr:/config" ];
-    };
     seedboxapi = {
       # MyAnonamouse seedbox IP updater; must egress through the VPN to report its IP.
       image = "docker.io/myanonamouse/seedboxapi:20250413-0519";
       vpn = true;
       volumes = [ "/tank/apps/seedboxapi:/config" ];
+      environment = { interval = "60"; TZ = "UTC"; };
+      # TODO: the cluster mounted the session cookie as a file (/run/secrets/mam/mam-id) and ran
+      # `mam_id=$(cat ...) /wrapper.sh` in a loop; adapt the entrypoint or pass mam_id via env.
     };
     socks5 = {
-      # TODO: source pinned a digest (truncated in notes); pin tag/digest. Port 1080 in-namespace.
-      image = "docker.io/serjs/go-socks5-proxy:latest";
+      # Plain SOCKS5 proxy inside the VPN namespace (port 1080), as the old pod's sidecar.
+      image = "docker.io/serjs/go-socks5-proxy:latest@sha256:0af522996f402c03ecd985a87997158eabeb28935365e3a384df37eafcf740ea";
       vpn = true;
       volumes = [ ];
+      environment = { PROXY_PORT = "1080"; };
     };
     applemusic-wrapper = {
-      # TODO: image wrapper-lite-src:0.1.0 registry unknown.
+      # Apple Music wrapper-lite (port 8080). TODO: image wrapper-lite-src:0.1.0 is a local build in
+      # the cluster (not in a registry); also needs WRAPPER_DEVICE_INFO and the logged-in state dir
+      # (old PVC applemusic-wrapper-state -> /tank/apps/cellarr/applemusic-wrapper-state), command:
+      # /app/wrapper-lite-rootless --host 0.0.0.0 --port 8080 --device-info "$WRAPPER_DEVICE_INFO"
+      # --base-dir /data/data/com.apple.android.music/files
       image = "localhost/wrapper-lite-src:0.1.0";
       vpn = false;
-      volumes = [ ];
+      volumes = [ "/tank/apps/cellarr/applemusic-wrapper-state:/app/rootfs/data/data/com.apple.android.music/files" ];
+      environment = { };
+      aliases = [ "applemusic-wrapper.applemusic-wrapper.svc.cluster.local" ];
     };
     applemusic-decryptor = {
-      # TODO: image applemusic-decryptor:0.3.3 registry unknown.
+      # Serves lidarr.<domain>/applemusic (cellarr.nix). TODO: image applemusic-decryptor:0.3.3 is a
+      # local build in the cluster; the pod ran `python3 /app/app.py`.
       image = "localhost/applemusic-decryptor:0.3.3";
       vpn = false;
-      volumes = [ ];
+      volumes = [ "/tank/media:/data" ];
+      environment = {
+        OUTPUT_DIR = "/data/torrents/apple";
+        PORT = "8080";
+        JOB_DELAY_SECONDS = "10";
+        MAX_CONCURRENT = "1";
+        REQUIRE_PROXY = "0";
+        LITE_SERVER = "http://applemusic-wrapper:8080";
+      };
+      ports = [ "127.0.0.1:8688:8080" ];
+      aliases = [ "applemusic-decryptor.lidarr.svc.cluster.local" ];
     };
   };
 in
@@ -71,11 +75,20 @@ in
       mode = "0400";
     };
     virtualisation.oci-containers.containers.${name} = {
-      inherit (d) image volumes;
+      inherit (d) image volumes environment;
+      ports = d.ports or [ ];
       autoStart = true;
       environmentFiles = [ config.sops.secrets."${name}/env".path ];
-      extraOptions = lib.optionals d.vpn vpnNet;
+      extraOptions =
+        if d.vpn then vpnNet
+        else [ "--network=${l.netName}" "--network-alias=${name}" ]
+          ++ map (a: "--network-alias=${a}") (d.aliases or [ ]);
     };
-    systemd.services."podman-${name}" = lib.mkIf d.vpn vpnUnit;
+    systemd.services."podman-${name}" =
+      if d.vpn then vpnUnit
+      else {
+        after = [ "podman-network-${l.netName}.service" ];
+        requires = [ "podman-network-${l.netName}.service" ];
+      };
   }) defs);
 }

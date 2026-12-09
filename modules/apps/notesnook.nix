@@ -81,6 +81,7 @@ in
         "/tank/apps/notesnook/garage/meta:/var/lib/garage/meta"
         "/tank/apps/notesnook/garage/data:/var/lib/garage/data"
       ];
+      ports = [ "127.0.0.1:3900:3900" ];
     };
 
     notesnook-identity = common // {
@@ -123,22 +124,23 @@ in
     "podman-notesnook-monograph"
   ] (_: requiresNet); } ];
 
+  # Public hostnames kept from the previous cluster.
   services.caddy.virtualHosts = {
-    "notes.${domain}".extraConfig = ''
-      tls internal
+    "notesnook-api.${domain}".extraConfig = ''
       reverse_proxy 127.0.0.1:5264
     '';
-    "identity.notes.${domain}".extraConfig = ''
-      tls internal
+    "notesnook-auth.${domain}".extraConfig = ''
       reverse_proxy 127.0.0.1:8264
     '';
-    "sse.notes.${domain}".extraConfig = ''
-      tls internal
+    "notesnook-events.${domain}".extraConfig = ''
       reverse_proxy 127.0.0.1:7264
     '';
-    "mono.notes.${domain}".extraConfig = ''
-      tls internal
+    "notesnook-mono.${domain}".extraConfig = ''
       reverse_proxy 127.0.0.1:3000
+    '';
+    # Garage S3 endpoint (attachments), port 3900 in the source service.
+    "notesnook-files.${domain}".extraConfig = ''
+      reverse_proxy 127.0.0.1:3900
     '';
   };
 }

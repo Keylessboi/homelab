@@ -1,14 +1,16 @@
 # Authentik (identity provider) as podman containers, server + worker, host networking,
 # shared native PostgreSQL (database/user `authentik`, see postgres.nix). The source ran
-# server+worker on k3s; the image tag was not recoverable from the cluster, so this pins
-# the latest stable release at time of writing.
-# TODO: match the version of the migrated database (authentik only migrates forward;
-# do not start a version OLDER than the dump). Verify env names for that release.
-# Recent releases no longer need redis (state lives in PostgreSQL).
+# server+worker on k3s at 2026.8.7; the same tag is pinned so the migrated database
+# (pg_dump of the cluster's authentik database, restored into the native PostgreSQL)
+# starts without a schema change. Upgrade later in a separate step (forward only).
+# Existing accounts, passwords, OIDC providers and outposts live in that database and
+# in AUTHENTIK_SECRET_KEY, which MUST be the same value as in the old cluster.
+# The embedded outpost is served by the server container on 9000 and is what Caddy's
+# forward_auth talks to (see lib.nix).
 { config, lib, ... }:
 let
   domain = config.homelab.apps.domain;
-  tag = "2026.11.0";
+  tag = "2026.8.7";
   image = "ghcr.io/goauthentik/server:${tag}";
   envFile = config.sops.secrets."authentik/env".path;
   commonEnv = {
@@ -24,8 +26,10 @@ let
   };
 in
 {
-  # Expected variables (names only): AUTHENTIK_SECRET_KEY, AUTHENTIK_POSTGRESQL__PASSWORD
-  # (must equal secret postgres/authentik-password), optional AUTHENTIK_EMAIL__*.
+  # Expected variables (names only): AUTHENTIK_SECRET_KEY (same as the old cluster),
+  # AUTHENTIK_POSTGRESQL__PASSWORD (must equal secret postgres/authentik-password),
+  # AUTHENTIK_EMAIL__HOST/PORT/USERNAME/PASSWORD/FROM/USE_TLS/USE_SSL/TIMEOUT.
+  # The AUTHENTIK_BOOTSTRAP_* variables are not needed once the database is restored.
   sops.secrets."authentik/env" = {
     owner = "root";
     mode = "0400";
@@ -78,8 +82,11 @@ in
     d = { user = "root"; group = "root"; mode = "0755"; };
   });
 
-  services.caddy.virtualHosts."auth.${domain}".extraConfig = ''
-    tls internal
+  services.caddy.virtualHosts."authentik.${domain}".extraConfig = ''
     reverse_proxy 127.0.0.1:9000
   '';
+
+  # Services on this host (Vaultwarden SSO with host networking) reach Authentik through
+  # its public name; resolve it locally instead of hairpinning through the router.
+  networking.hosts."127.0.0.1" = [ "authentik.${domain}" ];
 }

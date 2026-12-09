@@ -28,7 +28,6 @@ in
   systemd.services.immich-server.unitConfig.RequiresMountsFor = [ "/tank/apps/immich" ];
 
   services.caddy.virtualHosts."immich.${domain}".extraConfig = ''
-    tls internal
     reverse_proxy 127.0.0.1:${toString config.services.immich.port}
   '';
 }

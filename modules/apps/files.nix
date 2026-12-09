@@ -43,7 +43,6 @@ in
 
   # One hostname: WebDAV lives under /dav, everything else is the web client/admin.
   services.caddy.virtualHosts."files.${domain}".extraConfig = ''
-    tls internal
     request_body {
       max_size 20GB
     }

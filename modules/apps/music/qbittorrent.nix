@@ -1,11 +1,13 @@
 # qBittorrent from nixpkgs (services.qbittorrent exists on nixos-26.11; qbittorrent
 # 5.3.1 vs 5.2.4 in the source), confined to the airvpn namespace, running as media.
-# Retention: stop seeding after 14 days (20160 min) and remove torrent + files.
-# Lidarr imports by hardlink (same dataset /tank/media), so the library copy survives.
+# Retention is NOT done by qBittorrent's global share limit: that would remove a
+# torrent after 14 days even if it was never imported. The seed-reaper timer
+# (reapers.nix) removes torrent + files only after import AND 14 days of seeding
+# (30 days on protected trackers). Import is by hardlink (same dataset /tank/media).
+# Queueing limits are carried over from the old pod's init script (HDD mirror IOPS
+# protection); the protected-forcestart timer keeps private-tracker torrents announcing.
 { config, lib, ... }:
 let
-  domain = config.homelab.apps.domain;
-  nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
   tpl = config.sops.templates."qbittorrent.conf";
 in
 {
@@ -31,13 +33,17 @@ in
       Session\TempPath=/tank/media/downloads/torrents/.incomplete
       Session\Port=42399
       Session\GlobalMaxRatio=-1
-      Session\GlobalMaxSeedingMinutes=20160
-      Session\ShareLimitAction=RemoveWithContent
+      Session\GlobalMaxSeedingMinutes=-1
+      Session\QueueingSystemEnabled=true
+      Session\MaxActiveDownloads=8
+      Session\MaxActiveUploads=16
+      Session\MaxActiveTorrents=32
+      Session\IgnoreSlowTorrentsForQueueing=false
 
       [Preferences]
       WebUI\Address=*
       WebUI\Port=8080
-      WebUI\Username=admin
+      WebUI\Username=travis
       WebUI\Password_PBKDF2="${config.sops.placeholder."qbittorrent/webui-pbkdf2"}"
       WebUI\HostHeaderValidation=false
       WebUI\CSRFProtection=true
@@ -67,9 +73,4 @@ in
     unitConfig.RequiresMountsFor = [ "/tank/apps/qbittorrent" "/tank/media" ];
     restartTriggers = [ tpl.content ];
   };
-
-  services.caddy.virtualHosts."qbittorrent.${domain}".extraConfig = ''
-    tls internal
-    reverse_proxy ${nsAddr}:8080
-  '';
 }
