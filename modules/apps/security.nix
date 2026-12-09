@@ -84,7 +84,7 @@ in
     # Version is a pseudo-version of mholt/caddy-ratelimit master (2026-06-12, 5625512f24f6).
     services.caddy.package = pkgs.caddy.withPlugins {
       plugins = [ "github.com/mholt/caddy-ratelimit@v0.1.1-0.20260612195517-5625512f24f6" ];
-      hash = lib.fakeHash;
+      hash = "sha256-yGAm17xLjyGVPXuxHfFmaEBsYZf+BxPEF/YVSGAaDy0=";
     };
 
     # Access logs: one JSON file per vhost, group-readable by the crowdsec user. The
