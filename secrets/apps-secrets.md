@@ -25,6 +25,7 @@ sops-nix settings. "env" = systemd/podman EnvironmentFile format (KEY=value line
 | octo/env | octo | env: Subsonic__AdminUsername, Subsonic__AdminPassword, Soulseek__Username, Soulseek__Password, Lidarr__ApiKey (cellarr API key), LastFm__ApiKey, Notifications__NtfyUrl | root 0400 |
 | qui/env | qui | env: QUI__OIDC_CLIENT_ID, QUI__OIDC_CLIENT_SECRET | root 0400 |
 | music/reapers.env | seed-reaper, qbit-* reapers, lidarr-slskd-stale-reaper timers | env: QBIT_USER, QBIT_PASS (the qBittorrent WebUI login), LIDARR_API_KEY (cellarr API key), PROTECTED_TRACKERS (comma separated private-tracker domains) | root 0400 |
+| crowdsec/firewall-bouncer-key | crowdsec-firewall-bouncer (+ registration unit) | raw text, one line: any random key (e.g. `openssl rand -hex 32`) | root 0400 |
 | seedboxapi/env, socks5/env | optional helpers (disabled by default) | env | root 0400 |
 | applemusic-wrapper/env, applemusic-decryptor/env | Apple Music helpers (optional, disabled by default) | env | root 0400 |
 

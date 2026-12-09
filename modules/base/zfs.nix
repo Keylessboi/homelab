@@ -4,6 +4,8 @@ let
 in
 {
   boot.supportedFilesystems = [ "zfs" ];
+  # Cap ARC at 8 GiB so the apps keep ~16 GB of the 23 GB.
+  boot.kernelParams = [ "zfs.zfs_arc_max=8589934592" ];
   boot.zfs.forceImportRoot = false;
   # Keys are never prompted for: tank's key comes from sops (see below).
   boot.zfs.requestEncryptionCredentials = false;

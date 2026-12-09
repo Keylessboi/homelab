@@ -33,3 +33,7 @@ jobs:
       - name: Evaluate host toplevel
         working-directory: src
         run: nix eval "path:$PWD#nixosConfigurations.awesomemediaserver.config.system.build.toplevel.drvPath"
+
+      - name: Build Caddy with plugins (checks the withPlugins hash)
+        working-directory: src
+        run: nix build --no-link -L "path:$PWD#nixosConfigurations.awesomemediaserver.config.services.caddy.package"

@@ -15,6 +15,7 @@ in
     ./notesnook.nix
     ./authentik.nix
     ./files.nix
+    ./security.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
