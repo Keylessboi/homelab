@@ -58,10 +58,12 @@ in
       User = "postgres";
     };
     script = ''
-      psql -v ON_ERROR_STOP=1 -d postgres -v pw="$(cat ${vwPasswordFile})" <<'EOSQL'
+      psql -v ON_ERROR_STOP=1 -d postgres <<'EOSQL'
+      \set pw `cat ${vwPasswordFile}`
       ALTER ROLE vaultwarden WITH LOGIN PASSWORD :'pw';
       EOSQL
-      psql -v ON_ERROR_STOP=1 -d postgres -v pw="$(cat ${akPasswordFile})" <<'EOSQL'
+      psql -v ON_ERROR_STOP=1 -d postgres <<'EOSQL'
+      \set pw `cat ${akPasswordFile}`
       ALTER ROLE authentik WITH LOGIN PASSWORD :'pw';
       EOSQL
     '';
@@ -77,7 +79,7 @@ in
     compressionLevel = 9;
   };
 
-  systemd.services = lib.genAttrs [ "postgresqlBackup-immich" "postgresqlBackup-vaultwarden" "postgresqlBackup-authentik" ] (_: {
-    unitConfig.RequiresMountsFor = [ "/tank/backups/postgres" ];
-  });
+  systemd.services.postgresqlBackup-immich.unitConfig.RequiresMountsFor = [ "/tank/backups/postgres" ];
+  systemd.services.postgresqlBackup-vaultwarden.unitConfig.RequiresMountsFor = [ "/tank/backups/postgres" ];
+  systemd.services.postgresqlBackup-authentik.unitConfig.RequiresMountsFor = [ "/tank/backups/postgres" ];
 }
