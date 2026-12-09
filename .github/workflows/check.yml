@@ -1,0 +1,23 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Generate flake.lock if missing
+        run: |
+          if [ ! -f flake.lock ]; then nix flake lock; fi
+
+      - name: Flake check (no build)
+        run: nix flake check --no-build
+
+      - name: Evaluate host toplevel
+        run: nix eval .#nixosConfigurations.awesomemediaserver.config.system.build.toplevel.drvPath

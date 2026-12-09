@@ -1,0 +1,6 @@
+private/
+result
+result-*
+*.key
+*.age
+!.sops.yaml

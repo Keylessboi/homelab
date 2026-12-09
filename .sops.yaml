@@ -1,0 +1,12 @@
+# Placeholder age recipients. Replace before creating secrets/secrets.yaml:
+#   host:  ssh-keygen -y -f ssh_host_ed25519_key | ssh-to-age   (see docs/install.md)
+#   owner: age-keygen (private key kept OFFLINE, never in this repo)
+keys:
+  - &host_awesomemediaserver age1REPLACE_HOST
+  - &owner_offline age1REPLACE_OWNER
+creation_rules:
+  - path_regex: secrets/[^/]+\.(yaml|json|env|ini)$
+    key_groups:
+      - age:
+          - *owner_offline
+          - *host_awesomemediaserver
