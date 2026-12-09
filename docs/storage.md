@@ -76,7 +76,7 @@ benefit; the owner is recommended to leave this unchanged.
 Restore after replacing the NVMe (install per `docs/install.md`; disko recreates the empty
 datasets):
 
-1. Boot, import and unlock tank (key from sops/offline copy).
+1. Boot, import and unlock tank (key file restored from the offline copy).
 2. Stop the apps and postgres.
 3. For each dataset, find the newest snapshot: `zfs list -t snapshot -o name tank/replicas/rpool/apps/vaultwarden`.
 4. `zfs send -R tank/replicas/rpool/apps@<snap> | zfs recv -F -u rpool/apps`, and the same

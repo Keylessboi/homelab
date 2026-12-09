@@ -192,27 +192,28 @@ in
       };
     };
 
-    # Firewall bouncer (nftables). The API key comes from sops; the module's auto-register
+    # Firewall bouncer (nftables). The API key is Doppler's CROWDSEC_BOUNCER_KEY (same key the
+    # cluster's Traefik bouncer used); the module's auto-register
     # path is disabled and the key is registered with the local API by the unit below.
     networking.nftables.enable = lib.mkDefault true;
-    sops.secrets."crowdsec/firewall-bouncer-key" = {
-      owner = "root";
-      mode = "0400";
+    homelab.doppler.secrets."crowdsec-bouncer-key" = {
+      format = "file";
+      keys = [ "CROWDSEC_BOUNCER_KEY" ];
     };
     services.crowdsec-firewall-bouncer = {
       enable = true;
       registerBouncer.enable = false;
-      secrets.apiKeyPath = config.sops.secrets."crowdsec/firewall-bouncer-key".path;
+      secrets.apiKeyPath = config.homelab.doppler.secrets."crowdsec-bouncer-key".path;
       settings.mode = "nftables";
     };
 
     systemd.services.crowdsec-firewall-bouncer-key = {
-      description = "Register the sops-provided firewall bouncer key with the CrowdSec API";
+      description = "Register the Doppler-provided firewall bouncer key with the CrowdSec API";
       wantedBy = [ "multi-user.target" ];
       before = [ "crowdsec-firewall-bouncer.service" ];
       requiredBy = [ "crowdsec-firewall-bouncer.service" ];
-      after = [ "crowdsec.service" ];
-      requires = [ "crowdsec.service" ];
+      after = [ "crowdsec.service" "doppler-secrets.service" ];
+      requires = [ "crowdsec.service" "doppler-secrets.service" ];
       path = [ config.services.crowdsec.package pkgs.jq ];
       serviceConfig = {
         Type = "oneshot";
@@ -220,7 +221,7 @@ in
         User = config.services.crowdsec.user;
         Group = config.services.crowdsec.group;
         # cscli needs to read the key file; pass it via a credential owned by root.
-        LoadCredential = "key:${config.sops.secrets."crowdsec/firewall-bouncer-key".path}";
+        LoadCredential = "key:${config.homelab.doppler.secrets."crowdsec-bouncer-key".path}";
         Restart = "on-failure";
         RestartSec = "5s";
       };

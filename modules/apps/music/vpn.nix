@@ -3,7 +3,7 @@
 # leak path if the tunnel drops (kill switch). qBittorrent and slskd join with
 # systemd.services.<name>.vpnConfinement; their web UIs are reached from the host
 # (and from the podman network) at the namespace address (192.168.15.1 by default).
-# Account details (keys, endpoint, address) live only in the sops wg-quick file.
+# Account details (keys, endpoint, address) are rendered from Doppler (airvpn.conf, see below).
 #
 # Which workloads need the VPN: only qBittorrent, slskd (and the optional seedboxapi and
 # socks5 helpers in custom-containers.nix). Octo, cellarr, the yt-dlp shim, lidarr-downloader
@@ -14,14 +14,32 @@ let
   l = import ../lib.nix { inherit lib; };
 in
 {
-  sops.secrets."vpn/airvpn-wg.conf" = {
-    owner = "root";
-    mode = "0400";
+  # wg-quick file rendered from Doppler. Existing keys: AIRVPN_PRIVATE_KEY, AIRVPN_PRESHARED_KEY,
+  # AIRVPN_ADDRESSES (comma separated, wg-quick Address syntax). To add: AIRVPN_WG_PUBLIC_KEY
+  # (the AirVPN server's public key) and AIRVPN_WG_ENDPOINT (host:port of the chosen server).
+  # DNS and MTU are AirVPN's standard WireGuard values.
+  homelab.doppler.secrets."airvpn.conf" = {
+    format = "template";
+    template = ''
+      [Interface]
+      PrivateKey = {{AIRVPN_PRIVATE_KEY}}
+      Address = {{AIRVPN_ADDRESSES}}
+      DNS = 10.128.0.1
+      MTU = 1320
+
+      [Peer]
+      PublicKey = {{AIRVPN_WG_PUBLIC_KEY}}
+      PresharedKey = {{AIRVPN_PRESHARED_KEY}}
+      Endpoint = {{AIRVPN_WG_ENDPOINT}}
+      AllowedIPs = 0.0.0.0/0, ::/0
+      PersistentKeepalive = 15
+    '';
   };
+  homelab.doppler.consumers = [ "airvpn" ];
 
   vpnNamespaces.airvpn = {
     enable = true;
-    wireguardConfigFile = config.sops.secrets."vpn/airvpn-wg.conf".path;
+    wireguardConfigFile = config.homelab.doppler.secrets."airvpn.conf".path;
     # LAN and the podman network (cellarr, octo, qui, lidarr-downloader) may reach the namespace.
     accessibleFrom = [ "192.168.1.0/24" l.subnet ];
     # Web UIs exposed on the host (qBittorrent 8080, slskd 5030).

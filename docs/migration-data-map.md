@@ -19,7 +19,7 @@ gid 1000). Stop the old workloads first (scale to 0).
 | lidarr-downloader | local-path PVC `lidarr-downloader-config` | `/srv/apps/cellarr/lidarr-downloader` | NO |
 | Octo | NFS `/extra/nfs-csi/downloads/octo-config-nas` | `/srv/apps/octo/config` | NO |
 | qui | NFS `.../downloads/qui-config` | `/srv/apps/qui` | NO (users + stored qBittorrent instance + OIDC settings in its DB) |
-| qBittorrent | NFS `.../downloads/qbittorrent-config-nas` (`qBittorrent/` with BT_backup, categories.json) | `/srv/apps/qbittorrent/qBittorrent/{data/BT_backup,config/categories.json}` | NO. `qBittorrent.conf` is regenerated from the sops template; copying BT_backup is optional because most torrents were trimmed |
+| qBittorrent | NFS `.../downloads/qbittorrent-config-nas` (`qBittorrent/` with BT_backup, categories.json) | `/srv/apps/qbittorrent/qBittorrent/{data/BT_backup,config/categories.json}` | NO. `qBittorrent.conf` is regenerated from the Doppler template (modules/apps/music/qbittorrent.nix); copying BT_backup is optional because most torrents were trimmed |
 | slskd | NFS `.../downloads/slskd-config-nas` | `/srv/apps/slskd` | NO. Re-add the API key (role readwrite, cidr = podman net + LAN) in slskd.yml for cellarr/Octo |
 | SFTPGo (new) | - | `/tank/apps/files` | new, no migration (Nextcloud files stay on tank until trimmed) |
 | Media | NFS `.../data/media/music`, `.../data/torrents/*` | `/tank/media/library/music`, `/tank/media/downloads/{torrents,soulseek}` | NO |

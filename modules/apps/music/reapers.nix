@@ -1,6 +1,6 @@
 # The cluster's python CronJobs as systemd services + timers running the SAME scripts
 # (modules/apps/music/scripts/, copied from the ConfigMaps; the private-tracker default list
-# was removed from the scripts and comes from the sops env file instead). Same schedules.
+# was removed from the scripts and comes from the Doppler env file instead). Same schedules.
 #
 #   seed-reaper                 05:40 daily  remove music torrents (+files) once imported
 #                                            (hardlinked into the library) AND seeded
@@ -14,12 +14,12 @@
 #   lidarr-slskd-stale-reaper   every 30 min drop Soulseek queue entries queued at 0% for 7 days
 #                                            (queue hygiene; NOT the import cleanup, see retention.nix)
 #
-# Shared env file (secret music/reapers.env, names only): QBIT_USER, QBIT_PASS, LIDARR_API_KEY
+# Shared env file (Doppler secret reapers.env, names only): QBIT_USER, QBIT_PASS, LIDARR_API_KEY
 # (the cellarr API key), PROTECTED_TRACKERS (comma separated tracker domains to protect).
 { config, lib, pkgs, ... }:
 let
   nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
-  envFile = config.sops.secrets."music/reapers.env".path;
+  envFile = config.homelab.doppler.secrets."reapers.env".path;
 
   mk = name: { script, calendar, env ? { }, description }: {
     services.${name} = {
@@ -92,7 +92,14 @@ let
   ];
 in
 {
-  sops.secrets."music/reapers.env" = { owner = "root"; mode = "0400"; };
+  # Doppler keys: QBITTORRENT_PASSWORD (qbittorrent-webui), LIDARR_API_KEY exist;
+  # PROTECTED_TRACKERS (comma separated private-tracker domains) is to be added.
+  homelab.doppler.secrets."reapers.env" = {
+    keys = [ "QBITTORRENT_PASSWORD" "LIDARR_API_KEY" "PROTECTED_TRACKERS" ];
+    rename.QBITTORRENT_PASSWORD = "QBIT_PASS";
+    compose.QBIT_USER = "travis";
+  };
+  homelab.doppler.consumers = map (j: lib.head (lib.attrNames j.services)) jobs;
 
   systemd.services = lib.mkMerge (map (j: j.services) jobs);
   systemd.timers = lib.mkMerge (map (j: j.timers) jobs);

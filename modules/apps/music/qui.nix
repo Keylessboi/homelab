@@ -11,8 +11,15 @@ let
   nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
 in
 {
-  # Expected variables (names only): QUI__OIDC_CLIENT_ID, QUI__OIDC_CLIENT_SECRET.
-  sops.secrets."qui/env" = { owner = "root"; mode = "0400"; };
+  # Doppler keys QUI_OIDC_CLIENT_ID, QUI_OIDC_CLIENT_SECRET (qui-oidc DopplerSecret).
+  homelab.doppler.secrets."qui.env" = {
+    keys = [ "QUI_OIDC_CLIENT_ID" "QUI_OIDC_CLIENT_SECRET" ];
+    rename = {
+      QUI_OIDC_CLIENT_ID = "QUI__OIDC_CLIENT_ID";
+      QUI_OIDC_CLIENT_SECRET = "QUI__OIDC_CLIENT_SECRET";
+    };
+  };
+  homelab.doppler.consumers = [ "podman-qui" ];
 
   virtualisation.oci-containers.containers.qui = {
     image = "ghcr.io/autobrr/qui:v1.30.0";
@@ -28,7 +35,7 @@ in
       QUI__OIDC_ISSUER = "https://authentik.${domain}/application/o/qui-oidc/";
       QUI__OIDC_REDIRECT_URL = "https://qui.${domain}/api/auth/oidc/callback";
     };
-    environmentFiles = [ config.sops.secrets."qui/env".path ];
+    environmentFiles = [ config.homelab.doppler.secrets."qui.env".path ];
     volumes = [ "/srv/apps/qui:/config" ];
     ports = [ "127.0.0.1:7476:7476" ];
     extraOptions = [

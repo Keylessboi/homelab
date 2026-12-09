@@ -1,9 +1,10 @@
-{ config, ... }:
+{ ... }:
 {
+  # No auth key from Doppler: after the first boot the owner runs `tailscale up` once
+  # (state persists in /var/lib/tailscale). See docs/install.md.
   services.tailscale = {
     enable = true;
     openFirewall = true;
     useRoutingFeatures = "client";
-    authKeyFile = config.sops.secrets."tailscale/authkey".path;
   };
 }

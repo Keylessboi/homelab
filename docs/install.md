@@ -7,31 +7,24 @@ touched by disko. The HDDs (data pool `tank`) are never formatted by this flow.
 
 1. Copy `/etc/zfs/keys/tank.key` from the current system to offline media
    (and verify the copy with `sha256sum` against the original).
-2. Add the same key text to sops as `zfs/tank-key` (see `secrets/README.md`):
-   hex text, no trailing newline. The old `fast` key is not needed (pool retired).
+2. The tank key is NOT stored in Doppler (boot must not depend on the internet). After
+   install, restore it as root-only `/etc/zfs/keys/tank.key` (0400) from the offline copy: hex
+   text, no trailing newline. The old `fast` key is not needed (pool retired).
 3. Confirm the new data pool exists, is exported, and its key works:
    `zfs load-key -n <tmpname>` (see section 5 for creating it).
 4. Pick a LUKS passphrase for `cryptroot` and store it in the password manager.
 
 ## 1. Prepare the repo locally
 
-1. Generate the host SSH key now so sops can encrypt to it before first boot:
-   ```
-   mkdir -p extra/etc/ssh
-   ssh-keygen -t ed25519 -N '' -f extra/etc/ssh/ssh_host_ed25519_key
-   chmod 600 extra/etc/ssh/ssh_host_ed25519_key
-   ssh-keygen -y -f extra/etc/ssh/ssh_host_ed25519_key | ssh-to-age
-   ```
-   (`extra/` is outside git; do not commit it.)
-2. Put the printed `age1...` into `.sops.yaml` as `&host_awesomemediaserver`,
-   and the owner's offline public key as `&owner_offline`.
-3. Create/re-encrypt `secrets/secrets.yaml`: `sops secrets/secrets.yaml` (new)
-   or `sops updatekeys secrets/secrets.yaml` (existing). Commit it (encrypted).
-4. Set the NVMe path in `hosts/awesomemediaserver/disko.nix`
+1. Secrets come from Doppler at runtime (`secrets/README.md`). Nothing to encrypt in the repo.
+   Make sure the keys listed under "To add in Doppler" exist in project kubernetes, config prd.
+2. Create a read-only Doppler service token for kubernetes/prd and keep it in the password
+   manager. It is placed on the host after install (section 4).
+3. Set the NVMe path in `hosts/awesomemediaserver/disko.nix`
    (`/dev/disk/by-id/nvme-...`, from `ls -l /dev/disk/by-id`). Do NOT commit it
    (it contains the serial): `git update-index --skip-worktree hosts/awesomemediaserver/disko.nix`.
    Flakes read the dirty working tree, so the local edit is used.
-5. Write the LUKS passphrase to a local file, e.g. `printf '%s' '...' > /tmp/cryptroot.pass`.
+4. Write the LUKS passphrase to a local file, e.g. `printf '%s' '...' > /tmp/cryptroot.pass`.
 
 ## 2a. Install with nixos-anywhere (no physical access needed)
 
@@ -42,22 +35,20 @@ kexec from the running distro is used):
 nix run github:nix-community/nixos-anywhere -- \
   --flake .#awesomemediaserver \
   --disk-encryption-keys /tmp/cryptroot.pass /tmp/cryptroot.pass \
-  --extra-files ./extra \
   --target-host root@192.168.1.67
 ```
 
-`--extra-files` copies the pre-generated host key into `/etc/ssh` of the new
-system so sops can decrypt on first boot.
+To pre-place the Doppler token and the tank key instead of doing it after first boot, add an
+`--extra-files` directory outside git (`etc/doppler/token`, `etc/zfs/keys/tank.key`, mode 0400).
 
 ## 2b. Install from the NixOS installer ISO
 
-1. Boot the 26.11 minimal ISO, get network, copy the repo (with local disko edit),
-   `/tmp/cryptroot.pass` and `extra/` onto it.
+1. Boot the 26.11 minimal ISO, get network, copy the repo (with local disko edit)
+   and `/tmp/cryptroot.pass` onto it.
 2. Partition, format and mount:
    `sudo nix run github:nix-community/disko -- --mode destroy,format,mount --flake .#awesomemediaserver`
-3. Place the host key: `sudo mkdir -p /mnt/etc/ssh && sudo cp extra/etc/ssh/ssh_host_ed25519_key* /mnt/etc/ssh/ && sudo chmod 600 /mnt/etc/ssh/ssh_host_ed25519_key`
-4. `sudo nixos-install --flake .#awesomemediaserver --no-root-password`
-5. `reboot`
+3. `sudo nixos-install --flake .#awesomemediaserver --no-root-password`
+4. `reboot`
 
 At first boot enter the LUKS passphrase (console/KVM) until TPM unlock is enrolled.
 
@@ -71,14 +62,18 @@ update changes PCR 0 and TPM unlock will fail until re-enrolled
 (`--wipe-slot=tpm2` then enroll again), so keep console access ready for those
 events. With Secure Boot off, PCR 7 adds little; revisit with Secure Boot later.
 
-## 4. Verify secrets
+## 4. Secrets: Doppler token and tank key
 
 ```
-sudo systemctl status sops-install-secrets 2>/dev/null; ls -l /run/secrets/zfs/ /etc/zfs/keys/
+sudo install -d -m 0700 /etc/doppler /etc/zfs/keys
+sudo sh -c 'umask 077; cat > /etc/doppler/token'       # paste the read-only service token, Ctrl-D
+sudo sh -c 'umask 077; cat > /etc/zfs/keys/tank.key'   # paste the tank key from the offline copy (no trailing newline)
+sudo chmod 0400 /etc/doppler/token /etc/zfs/keys/tank.key
+sudo systemctl start doppler-secrets
+systemctl status doppler-secrets; ls -l /run/secrets /etc/zfs/keys/
 ```
-If decryption fails, derive the host recipient again
-(`ssh-keygen -y -f /etc/ssh/ssh_host_ed25519_key | ssh-to-age`), update `.sops.yaml`,
-`sops updatekeys secrets/secrets.yaml`, redeploy.
+The first run needs internet; it also writes the encrypted offline fallback
+(`/var/lib/doppler/fallback.json`). A missing Doppler key fails the unit with its name in the log.
 
 ## 5. The data pool `tank`
 
@@ -107,7 +102,7 @@ lidarr, beets, octo, cellarr), `tank/media` (subdirs `library/{music,spatial,boo
 
 ## 6. Day-two
 
-- Tailscale joins on first boot via `tailscale/authkey`; check `tailscale status`.
+- Tailscale: run `sudo tailscale up` once (no auth key in the config); check `tailscale status`.
 - Reserve 192.168.1.67 for the NIC on the router.
 - Rebuild: `sudo nixos-rebuild switch --flake .#awesomemediaserver`.
 - Remove root SSH access from the installer path (not present in the installed system).

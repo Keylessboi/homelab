@@ -22,10 +22,25 @@ let
   hardened = [ "--cap-drop=ALL" "--security-opt=no-new-privileges" ];
 in
 {
-  # Expected variables (names only): Subsonic__AdminUsername, Subsonic__AdminPassword
-  # (Navidrome admin used by Octo), Soulseek__Username, Soulseek__Password (slskd login),
-  # Lidarr__ApiKey (the cellarr API key), LastFm__ApiKey, Notifications__NtfyUrl.
-  sops.secrets."octo/env" = { owner = "root"; mode = "0400"; };
+  # Doppler keys: NAVIDROME_USER/NAVIDROME_PASS (Navidrome admin used by Octo), LASTFM_API_KEY,
+  # LIDARR_API_KEY (the cellarr API key), SLSKD_USERNAME/SLSKD_PASSWORD (slskd login) exist;
+  # NTFY_URL is to be added.
+  homelab.doppler.secrets."octo.env" = {
+    keys = [
+      "NAVIDROME_USER" "NAVIDROME_PASS" "SLSKD_USERNAME" "SLSKD_PASSWORD"
+      "LIDARR_API_KEY" "LASTFM_API_KEY" "NTFY_URL"
+    ];
+    rename = {
+      NAVIDROME_USER = "Subsonic__AdminUsername";
+      NAVIDROME_PASS = "Subsonic__AdminPassword";
+      SLSKD_USERNAME = "Soulseek__Username";
+      SLSKD_PASSWORD = "Soulseek__Password";
+      LIDARR_API_KEY = "Lidarr__ApiKey";
+      LASTFM_API_KEY = "LastFm__ApiKey";
+      NTFY_URL = "Notifications__NtfyUrl";
+    };
+  };
+  homelab.doppler.consumers = [ "podman-octo" ];
 
   virtualisation.oci-containers.containers = {
     octo = {
@@ -66,7 +81,7 @@ in
         Notifications__NotifyAlbumCompleted = "true";
         Notifications__NotifyLosslessFallback = "false";
       };
-      environmentFiles = [ config.sops.secrets."octo/env".path ];
+      environmentFiles = [ config.homelab.doppler.secrets."octo.env".path ];
       volumes = [
         "/tank/media/library/music:/music"
         "/tank/media:/data"

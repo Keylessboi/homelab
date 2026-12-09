@@ -7,14 +7,15 @@ in
   # Cap ARC at 8 GiB so the apps keep ~16 GB of the 23 GB.
   boot.kernelParams = [ "zfs.zfs_arc_max=8589934592" ];
   boot.zfs.forceImportRoot = false;
-  # Keys are never prompted for: tank's key comes from sops (see below).
+  # Keys are never prompted for: tank's key is a local root-only file (below).
   boot.zfs.requestEncryptionCredentials = false;
 
   # Data pool, natively encrypted (keyformat hex). Imported in stage 2.
   boot.zfs.extraPools = [ "tank" ];
 
-  # Load tank's key between import and mount. sops-nix places the key during
-  # activation, which runs before systemd starts these units.
+  # Load tank's key between import and mount. The key is /etc/zfs/keys/tank.key, a local
+  # root-only file (0400) restored by the owner from the offline copy. It is deliberately
+  # not from Doppler: boot must not depend on the internet.
   systemd.services.zfs-load-key-tank = {
     description = "Load ZFS encryption key for pool tank";
     after = [ "zfs-import-tank.service" ];
@@ -34,7 +35,7 @@ in
         exit 0
       fi
       if [ ! -s /etc/zfs/keys/tank.key ]; then
-        echo "tank key missing at /etc/zfs/keys/tank.key (sops-nix failed?)" >&2
+        echo "tank key missing at /etc/zfs/keys/tank.key (restore it from the offline copy)" >&2
         exit 1
       fi
       ${zfs} load-key tank

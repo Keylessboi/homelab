@@ -21,6 +21,8 @@ let
       # MyAnonamouse seedbox IP updater; must egress through the VPN to report its IP.
       image = "docker.io/myanonamouse/seedboxapi:20250413-0519";
       vpn = true;
+      dopplerKeys = [ "MAM_ID" ];
+      dopplerRename.MAM_ID = "mam_id";
       volumes = [ "/tank/apps/seedboxapi:/config" ];
       environment = { interval = "60"; TZ = "UTC"; };
       # TODO: the cluster mounted the session cookie as a file (/run/secrets/mam/mam-id) and ran
@@ -70,15 +72,16 @@ in
   }) defs;
 
   config = lib.mkMerge (lib.mapAttrsToList (name: d: lib.mkIf cfg.${name}.enable {
-    sops.secrets."${name}/env" = {
-      owner = "root";
-      mode = "0400";
+    homelab.doppler.secrets."${name}.env" = {
+      keys = d.dopplerKeys or [ ];
+      rename = d.dopplerRename or { };
     };
+    homelab.doppler.consumers = [ "podman-${name}" ];
     virtualisation.oci-containers.containers.${name} = {
       inherit (d) image volumes environment;
       ports = d.ports or [ ];
       autoStart = true;
-      environmentFiles = [ config.sops.secrets."${name}/env".path ];
+      environmentFiles = [ config.homelab.doppler.secrets."${name}.env".path ];
       extraOptions =
         if d.vpn then vpnNet
         else [ "--network=${l.netName}" "--network-alias=${name}" ]

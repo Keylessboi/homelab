@@ -5,7 +5,7 @@
     ./networking.nix
     ./users.nix
     ./ssh.nix
-    ./sops.nix
+    ./doppler.nix
     ./zfs.nix
     ./tailscale.nix
     ./caddy.nix

@@ -4,18 +4,22 @@
 # The web UI is not published on a public hostname (it never was); use the host port 5030.
 { config, lib, ... }:
 {
-  # Expected variables (names only): SLSKD_SLSK_USERNAME, SLSKD_SLSK_PASSWORD,
-  # SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (if Lidarr/octo use the API).
-  sops.secrets."slskd/env" = {
-    owner = "root";
-    mode = "0400";
+  # Doppler keys SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (slskd DopplerSecret) and
+  # SOULSEEK_USERNAME / SOULSEEK_PASSWORD (to add: the Soulseek network login).
+  homelab.doppler.secrets."slskd.env" = {
+    keys = [ "SLSKD_USERNAME" "SLSKD_PASSWORD" "SLSKD_API_KEY" "SOULSEEK_USERNAME" "SOULSEEK_PASSWORD" ];
+    rename = {
+      SOULSEEK_USERNAME = "SLSKD_SLSK_USERNAME";
+      SOULSEEK_PASSWORD = "SLSKD_SLSK_PASSWORD";
+    };
   };
+  homelab.doppler.consumers = [ "slskd" ];
 
   services.slskd = {
     enable = true;
     user = "media";
     group = "media";
-    environmentFile = config.sops.secrets."slskd/env".path;
+    environmentFile = config.homelab.doppler.secrets."slskd.env".path;
     settings = {
       directories = {
         downloads = "/tank/media/downloads/soulseek";

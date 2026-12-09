@@ -33,14 +33,24 @@ let
   user = "1000:1001"; # media:media (the cluster ran uid/gid 1000:1000; chown the migrated dirs)
 in
 {
-  # Expected variables (names only):
-  #   cellarr/env         CELLARR_API__API_KEY (the old Lidarr API key, so existing clients keep
-  #                       working), CELLARR_PLUGINS__DOTNET_SIDECAR_KEY
-  #   cellarr/sidecar.env LIDARR__AUTH__APIKEY (same value as CELLARR_PLUGINS__DOTNET_SIDECAR_KEY)
-  #   lidarr-downloader/env LIDARR_API_KEY (the cellarr API key)
-  sops.secrets."cellarr/env" = { owner = "root"; mode = "0400"; };
-  sops.secrets."cellarr/sidecar.env" = { owner = "root"; mode = "0400"; };
-  sops.secrets."lidarr-downloader/env" = { owner = "root"; mode = "0400"; };
+  # Doppler keys: LIDARR_API_KEY (lidarr-api DopplerSecret; the cellarr API key, so existing
+  # clients keep working) and CELLARR_SIDECAR_KEY (to add; any random value shared by cellarr
+  # and its sidecar).
+  homelab.doppler.secrets = {
+    "cellarr.env" = {
+      keys = [ "LIDARR_API_KEY" "CELLARR_SIDECAR_KEY" ];
+      rename = {
+        LIDARR_API_KEY = "CELLARR_API__API_KEY";
+        CELLARR_SIDECAR_KEY = "CELLARR_PLUGINS__DOTNET_SIDECAR_KEY";
+      };
+    };
+    "cellarr-sidecar.env" = {
+      keys = [ "CELLARR_SIDECAR_KEY" ];
+      rename.CELLARR_SIDECAR_KEY = "LIDARR__AUTH__APIKEY";
+    };
+    "lidarr-downloader.env".keys = [ "LIDARR_API_KEY" ];
+  };
+  homelab.doppler.consumers = [ "podman-cellarr" "podman-cellarr-sidecar" "podman-lidarr-downloader" ];
 
   virtualisation.oci-containers.containers = {
     cellarr = {
@@ -57,7 +67,7 @@ in
         CELLARR_PLUGINS__DOTNET_SIDECAR_ROOT = "/data/torrents/cellarr-sidecar-staging";
         TZ = "UTC";
       };
-      environmentFiles = [ config.sops.secrets."cellarr/env".path ];
+      environmentFiles = [ config.homelab.doppler.secrets."cellarr.env".path ];
       volumes = [
         "/srv/apps/cellarr/data:/cellarr"
         # Whole media dataset as /data so hardlinks work; /data/media -> library and
@@ -88,7 +98,7 @@ in
         TZ = "UTC";
         HOME = "/config";
       };
-      environmentFiles = [ config.sops.secrets."cellarr/sidecar.env".path ];
+      environmentFiles = [ config.homelab.doppler.secrets."cellarr-sidecar.env".path ];
       volumes = [
         "/srv/apps/cellarr/sidecar-config:/config"
         "/tank/media/downloads/torrents:/data/torrents"
@@ -117,7 +127,7 @@ in
         PYTHONDONTWRITEBYTECODE = "1";
         HOME = "/tmp";
       };
-      environmentFiles = [ config.sops.secrets."lidarr-downloader/env".path ];
+      environmentFiles = [ config.homelab.doppler.secrets."lidarr-downloader.env".path ];
       volumes = [
         "/srv/apps/cellarr/lidarr-downloader:/config"
         "/tank/media/library/music:/music"

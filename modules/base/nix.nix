@@ -27,8 +27,5 @@
     smartmontools
     pciutils
     usbutils
-    sops
-    age
-    ssh-to-age
   ];
 }

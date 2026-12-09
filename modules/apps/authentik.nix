@@ -12,27 +12,37 @@ let
   domain = config.homelab.apps.domain;
   tag = "2026.8.7";
   image = "ghcr.io/goauthentik/server:${tag}";
-  envFile = config.sops.secrets."authentik/env".path;
+  envFile = config.homelab.doppler.secrets."authentik.env".path;
   commonEnv = {
     AUTHENTIK_POSTGRESQL__HOST = "127.0.0.1";
     AUTHENTIK_POSTGRESQL__PORT = "5432";
     AUTHENTIK_POSTGRESQL__NAME = "authentik";
     AUTHENTIK_POSTGRESQL__USER = "authentik";
+    # Assumed STARTTLS submission (port 587); verify against the old cluster.
+    AUTHENTIK_EMAIL__USE_TLS = "true";
+    AUTHENTIK_EMAIL__TIMEOUT = "30";
   };
   unitCommon = {
-    after = [ "postgresql-passwords.service" ];
-    requires = [ "postgresql-passwords.service" ];
+    after = [ "postgresql-passwords.service" "doppler-secrets.service" ];
+    requires = [ "postgresql-passwords.service" "doppler-secrets.service" ];
     unitConfig.RequiresMountsFor = [ "/srv/apps/authentik" ];
   };
 in
 {
-  # Expected variables (names only): AUTHENTIK_SECRET_KEY (same as the old cluster),
-  # AUTHENTIK_POSTGRESQL__PASSWORD (must equal secret postgres/authentik-password),
-  # AUTHENTIK_EMAIL__HOST/PORT/USERNAME/PASSWORD/FROM/USE_TLS/USE_SSL/TIMEOUT.
-  # The AUTHENTIK_BOOTSTRAP_* variables are not needed once the database is restored.
-  sops.secrets."authentik/env" = {
-    owner = "root";
-    mode = "0400";
+  # Doppler keys: AUTHENTIK_SECRET_KEY (to add: same value as the old cluster), AUTHENTIK_DB_PASSWORD
+  # (to add; becomes AUTHENTIK_POSTGRESQL__PASSWORD) and the shared SMTP_* keys (as in the
+  # smtp-authentik DopplerSecret). USE_TLS/USE_SSL/TIMEOUT are plain settings below: verify
+  # them against the old cluster. AUTHENTIK_BOOTSTRAP_* is not needed once the DB is restored.
+  homelab.doppler.secrets."authentik.env" = {
+    keys = [ "AUTHENTIK_SECRET_KEY" "SMTP_HOST" "SMTP_PORT" "SMTP_USERNAME" "SMTP_PASSWORD" "SMTP_FROM" ];
+    rename = {
+      SMTP_HOST = "AUTHENTIK_EMAIL__HOST";
+      SMTP_PORT = "AUTHENTIK_EMAIL__PORT";
+      SMTP_USERNAME = "AUTHENTIK_EMAIL__USERNAME";
+      SMTP_PASSWORD = "AUTHENTIK_EMAIL__PASSWORD";
+      SMTP_FROM = "AUTHENTIK_EMAIL__FROM";
+    };
+    compose.AUTHENTIK_POSTGRESQL__PASSWORD = "{{AUTHENTIK_DB_PASSWORD}}";
   };
 
   virtualisation.oci-containers.containers = {

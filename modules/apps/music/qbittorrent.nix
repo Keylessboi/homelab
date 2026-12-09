@@ -11,22 +11,18 @@
 # protection); the protected-forcestart timer keeps private-tracker torrents announcing.
 { config, lib, ... }:
 let
-  tpl = config.sops.templates."qbittorrent.conf";
+  tpl = config.homelab.doppler.secrets."qbittorrent.conf";
 in
 {
-  sops.secrets."qbittorrent/webui-pbkdf2" = {
-    owner = "media";
-    mode = "0400";
-  };
-
-  # Rendered at activation; contains the WebUI password hash from sops, so it is
-  # not a Nix-store file. services.qbittorrent copies it into the profile on start
-  # (settings changed in the UI are therefore reset on restart; edit here instead).
-  sops.templates."qbittorrent.conf" = {
+  # Rendered from Doppler into /run/secrets (not a Nix-store file) because it contains the
+  # WebUI password hash. Doppler key QBITTORRENT_WEBUI_PBKDF2 (to add) is the text
+  # `@ByteArray(salt:hash)`, no quotes. services.qbittorrent copies the file into the
+  # profile on start (settings changed in the UI are therefore reset on restart; edit here).
+  homelab.doppler.secrets."qbittorrent.conf" = {
+    format = "template";
     owner = "media";
     group = "media";
-    mode = "0400";
-    content = ''
+    template = ''
       [LegalNotice]
       Accepted=true
 
@@ -47,11 +43,12 @@ in
       WebUI\Address=*
       WebUI\Port=8080
       WebUI\Username=travis
-      WebUI\Password_PBKDF2="${config.sops.placeholder."qbittorrent/webui-pbkdf2"}"
+      WebUI\Password_PBKDF2="{{QBITTORRENT_WEBUI_PBKDF2}}"
       WebUI\HostHeaderValidation=false
       WebUI\CSRFProtection=true
     '';
   };
+  homelab.doppler.consumers = [ "qbittorrent" ];
 
   services.qbittorrent = {
     enable = true;
@@ -75,6 +72,6 @@ in
       vpnNamespace = "airvpn";
     };
     unitConfig.RequiresMountsFor = [ "/srv/apps/qbittorrent" "/srv/scratch" "/tank/media" ];
-    restartTriggers = [ tpl.content ];
+    restartTriggers = [ tpl.template ];
   };
 }

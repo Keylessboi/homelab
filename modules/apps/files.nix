@@ -4,8 +4,8 @@
 # TODO: OIDC login through Authentik. Create an OIDC application/provider in Authentik
 # (redirect https://files.<domain>/web/oidc/redirect), then add the placeholders below to
 # settings.httpd.bindings[0].oidc (config_url, client_id, redirect_base_url, scopes,
-# username_field) and supply client_secret from sops via services.sftpgo.extraArgs/env
-# (secret name files/oidc-client-secret, see secrets/apps-secrets.md). Until then, create
+# username_field) and supply client_secret from Doppler (key FILES_OIDC_CLIENT_SECRET, to add; declare
+# a homelab.doppler.secrets entry when wiring, see secrets/README.md). Until then, create
 # local users in the web admin (https://files.<domain>/web/admin).
 { config, lib, ... }:
 let

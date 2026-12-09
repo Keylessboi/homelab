@@ -5,8 +5,8 @@
 # Source deployment used CloudNativePG 18 with vectorchord, so we stay on major 18.
 { config, lib, pkgs, ... }:
 let
-  vwPasswordFile = config.sops.secrets."postgres/vaultwarden-password".path;
-  akPasswordFile = config.sops.secrets."postgres/authentik-password".path;
+  vwPasswordFile = config.homelab.doppler.secrets."postgres-vaultwarden-password".path;
+  akPasswordFile = config.homelab.doppler.secrets."postgres-authentik-password".path;
 in
 {
   services.postgresql = {
@@ -38,18 +38,29 @@ in
     };
   };
 
-  sops.secrets = lib.genAttrs [ "postgres/vaultwarden-password" "postgres/authentik-password" ] (_: {
-    owner = "postgres";
-    group = "postgres";
-    mode = "0400";
-  });
+  # Doppler keys VAULTWARDEN_DB_PASSWORD / AUTHENTIK_DB_PASSWORD (to add, see secrets/README.md).
+  # Use URL-safe values (e.g. `openssl rand -hex 24`): vaultwarden.env embeds the password in a URL.
+  homelab.doppler.secrets = {
+    "postgres-vaultwarden-password" = {
+      format = "file";
+      keys = [ "VAULTWARDEN_DB_PASSWORD" ];
+      owner = "postgres";
+      group = "postgres";
+    };
+    "postgres-authentik-password" = {
+      format = "file";
+      keys = [ "AUTHENTIK_DB_PASSWORD" ];
+      owner = "postgres";
+      group = "postgres";
+    };
+  };
 
-  # Set the Vaultwarden role password from sops (the container connects over TCP
+  # Set the Vaultwarden role password from Doppler (the container connects over TCP
   # on 127.0.0.1 with md5/scram auth; peer auth is not possible from a container).
   systemd.services.postgresql-passwords = {
     description = "Set PostgreSQL passwords for the vaultwarden and authentik roles";
-    after = [ "postgresql.target" ];
-    requires = [ "postgresql.target" ];
+    after = [ "postgresql.target" "doppler-secrets.service" ];
+    requires = [ "postgresql.target" "doppler-secrets.service" ];
     wantedBy = [ "multi-user.target" ];
     path = [ config.services.postgresql.package ];
     serviceConfig = {
