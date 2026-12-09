@@ -72,6 +72,6 @@ in
       vpnNamespace = "airvpn";
     };
     unitConfig.RequiresMountsFor = [ "/srv/apps/qbittorrent" "/srv/scratch" "/tank/media" ];
-    restartTriggers = [ tpl.template ];
+    restartTriggers = [ tpl.content ];
   };
 }
