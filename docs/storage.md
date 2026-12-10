@@ -30,6 +30,8 @@ valuable on it is replicated to tank every hour.
 | In-progress torrents | NVMe `rpool/scratch/qbittorrent` (`/srv/scratch`, 1M records) | Many random piece writes before the file is complete. |
 | In-progress Soulseek | NVMe `rpool/scratch/slskd-incomplete` | Same. |
 | Completed downloads | HDD `/tank/media/downloads/...` | Same dataset as the library, so imports still hardlink and seeding is served from tank (L2ARC-cached). |
+| Steam/Wolf state (login, Proton prefixes, shader cache) | NVMe `rpool/apps/wolf` (`/srv/apps/wolf`, 80 GB quota, 128K records) | Small files, matters to the owner; replicated like other app state. |
+| Game library (Steam games, DRM-free installs, downloads) | HDD `tank/games` (`/tank/games`, 1M records, zstd, not snapshotted) | Large sequential files, re-downloadable. See `docs/gaming.md`. |
 | Music library, SFTPGo files, Postgres dumps (`/tank/backups/postgres`), beets state | HDD | Bulk or already backed up. |
 
 The qBittorrent save path and the slskd download directory are on tank, so finishing a

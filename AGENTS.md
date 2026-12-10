@@ -111,6 +111,19 @@ that document).
 - Spending, new accounts, external services, new public hostnames, DNS or router changes: ask first.
 - Reboots: only after confirming TPM2 unlock is enrolled and no downloads/imports/scrubs are running.
 
+## Installing a game the owner asks for
+Game streaming is documented in `docs/gaming.md` (Wolf + Steam, LAN only, gaming only). When the owner gives you
+a game installer, archive, link or magnet that they have the right to use (GOG, itch, Humble, their own backup),
+run `sudo homelab-game-install <url|magnet|path> [--name "Game Name"]` (add `--exe <path in the game folder>` if
+it picks the wrong executable). It downloads (curl, or the qBittorrent behind the VPN with category `games`),
+unpacks Inno Setup installers and archives into `/tank/games/library/<name>`, and registers a Steam non-Steam
+shortcut with Proton. Exit code 3 means installed but Steam registration is pending (a stream is running, or the
+owner has not logged in to Steam yet): run `sudo homelab-game-install sync` once no stream is active. Never enter
+Steam credentials, never pair Moonlight (the PIN is the owner's), do not help with cracked games or DRM removal,
+and do not delete library folders without the owner (`remove NAME --yes` only on request). If a stream is active
+(`homelab-gaming-mode status`), do not restart `podman-wolf` or start heavy jobs; gaming mode pauses the
+background jobs by itself. Wolf's ports stay LAN-only.
+
 ## Complaints
 The owner and other admins file complaints through the dashboard at `dash.<domain>` (see
 `docs/dashboard.md`). At every review (and at the start of every health check) run

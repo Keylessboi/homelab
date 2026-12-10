@@ -39,6 +39,7 @@ declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with s
 | Octo + octo-sonic | `octo.` | `modules/apps/music/octo.nix` |
 | Dashboard + complaint form (admins only) | `dash.` | `modules/apps/dashboard.nix` |
 | Log watcher + Claude auto-fix (journald -> dashboard issues, ntfy) | timer, no web UI | `modules/base/log-watcher.nix` |
+| Game streaming (Wolf + Steam, Moonlight on the LAN, gaming only) | LAN ports only, no web UI | `modules/apps/gaming.nix` |
 | qui (qBittorrent UI) | `qui.` | `modules/apps/music/qui.nix` |
 | qBittorrent, slskd | VPN namespace only (AirVPN WireGuard, kill switch) | `modules/apps/music/{qbittorrent,slskd,vpn}.nix` |
 | beets, FlareSolverr, yt-dlp shim + bgutil | internal | `modules/apps/music/` |
@@ -68,6 +69,7 @@ CI (`.github/workflows/check.yml`) evaluates both flake configurations and build
 
 - `docs/install.md`: fresh install and the headless (nixos-anywhere) path
 - `docs/storage.md`: pools, datasets, hot/bulk placement, L2ARC
+- `docs/gaming.md`: game streaming (Wolf, Moonlight pairing, Steam, adding games, gaming mode)
 - `docs/migration-data-map.md`: where each app's data came from in the k3s era
 - `docs/testing.md`: the automated and manual test checklist
 - `docs/music-opus.md`: the library is Opus VBR 192 in its own dataset; conversion pipeline and rules

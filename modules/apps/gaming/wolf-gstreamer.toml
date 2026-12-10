@@ -1,0 +1,68 @@
+# Wolf encoder and streaming pipelines, trimmed from the defaults of the pinned Wolf release
+# (config_version 7): VA-API (AMD VCN, radeonsi) H.264 and HEVC only. Software encoders and AV1
+# are left out on purpose: if the GPU encoder ever stops working Wolf fails loudly instead of
+# silently burning the CPU, and Moonlight is never offered AV1 (VCN 2.0 has no AV1 encode).
+# When bumping Wolf, diff this against a fresh default config.toml (docs/gaming.md, "Upgrading").
+
+[gstreamer]
+
+[gstreamer.video]
+
+default_source = 'interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream'
+default_sink = """
+queue ! \
+rtpmoonlightpay_video name=moonlight_pay \
+payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !
+appsink sync=false max-buffers=1 drop=true name=wolf_udp_sink
+"""
+
+[gstreamer.video.defaults.va]
+video_params = """
+vapostproc add-borders=true !
+video/x-raw, chroma-site={color_range}, width={width}, height={height}, format=NV12,
+colorimetry={color_space}, pixel-aspect-ratio=1/1\
+"""
+
+video_params_zero_copy = """
+vapostproc add-borders=true !
+video/x-raw(memory:VAMemory), format=NV12, width={width}, height={height}, pixel-aspect-ratio=1/1\
+"""
+
+
+[[gstreamer.video.hevc_encoders]]
+plugin_name = "va"
+check_elements = ["vah265enc", "vapostproc"]
+encoder_pipeline = """
+vah265enc aud=false b-frames=0 ref-frames=1 num-slices={slices_per_frame} bitrate={bitrate} cpb-size={vbv_buffer_size} min-qp=20 key-int-max=1024 rate-control=cbr target-usage=6 !
+h265parse !
+video/x-h265, profile=main, stream-format=byte-stream\
+"""
+
+[[gstreamer.video.h264_encoders]]
+plugin_name = "va"
+check_elements = ["vah264enc", "vapostproc"]
+encoder_pipeline = """
+vah264enc aud=false b-frames=0 ref-frames=1 num-slices={slices_per_frame} bitrate={bitrate} cpb-size={vbv_buffer_size} min-qp=20 key-int-max=1024 rate-control=cbr target-usage=6 !
+h264parse !
+video/x-h264, profile=main, stream-format=byte-stream\
+"""
+
+
+[gstreamer.audio]
+default_source = """
+interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false\
+"""
+
+default_audio_params = "queue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert"
+
+default_opus_encoder = """
+opusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband \
+audio-type=restricted-lowdelay max-payload-size=1400\
+"""
+
+default_sink = """
+queue ! \
+rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} \
+aes_key="{aes_key}" aes_iv="{aes_iv}" !
+appsink name=wolf_udp_sink\
+"""

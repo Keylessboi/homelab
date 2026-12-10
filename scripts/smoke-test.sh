@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming]
 #                              [--report PATH] [--no-color] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -34,6 +34,7 @@ LUKS_DEV=/dev/disk/by-partlabel/disk-nvme-luks         # hosts/*/disko.nix
 ARC_MAX=8589934592                                     # modules/base/zfs.nix (8 GiB)
 LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking.nix
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
+GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
 LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
@@ -361,7 +362,7 @@ sec_network() {
   for p in $LAN_TCP_EXPECTED; do grep -qw "$p" <<<"$wild" || lan_ok+=" $p"; done
   [[ -z $lan_ok ]] && pass net.listen-expected "ssh/caddy listening on 22, 80, 443" || fail net.listen-expected "not listening:$lan_ok"
   for p in $(tr ' ' '\n' <<<"$wild" | sort -un); do
-    [[ " $LAN_TCP_EXPECTED $FW_ONLY_TCP " == *" $p "* ]] || unexpected+=" $p($(awk -v p="$p" '$2==p{print $3; exit}' <<<"$ss"))"
+    [[ " $LAN_TCP_EXPECTED $FW_ONLY_TCP $GAMING_TCP " == *" $p "* ]] || unexpected+=" $p($(awk -v p="$p" '$2==p{print $3; exit}' <<<"$ss"))"
   done
   [[ -z $unexpected ]] && pass net.listen-extra "non-loopback listeners are only the expected ones (+ firewall-closed: $FW_ONLY_TCP)" || warn net.listen-extra "unexpected non-loopback listeners:$unexpected"
   for p in $LOOPBACK_PORTS; do
@@ -838,6 +839,45 @@ sec_backup() {
   done
 }
 
+# ============================================================================ GAMING
+sec_gaming() {
+  hdr "Game streaming (modules/apps/gaming.nix, docs/gaming.md)"
+  local st gp ss p fw lan_ip j
+  systemctl is-active --quiet podman.socket && pass gaming.socket "podman.socket active (Wolf's Docker API)" || fail gaming.socket "podman.socket not active"
+  st=$(cstate wolf)
+  if [[ $st == running* ]]; then pass gaming.wolf "container wolf running (restarts ${st#* })"; else fail gaming.wolf "container wolf is ${st:-missing}"; fi
+  if [[ $st == running* ]]; then
+    if podman exec wolf sh -c 'test -r /dev/dri/renderD128 && LIBVA_DRIVER_NAME=radeonsi vainfo --display drm --device /dev/dri/renderD128 2>&1 | grep -q "VAProfileH264.*EncSlice"' 2>/dev/null; then
+      pass gaming.gpu "GPU visible in Wolf, VA-API H.264 encode available (radeonsi)"
+    else fail gaming.gpu "no render node or no VA-API encode inside the wolf container"; fi
+    journalctl -u podman-wolf -b --no-pager 2>/dev/null | grep -q "Using h264 encoder: va" \
+      && pass gaming.encoder "Wolf selected the VA-API H.264 encoder" || warn gaming.encoder "no 'Using h264 encoder: va' line in this boot's log (restarted recently?)"
+    [[ -S /run/wolf/wolf.sock ]] && curl -s --max-time 5 --unix-socket /run/wolf/wolf.sock http://localhost/api/v1/sessions | grep -q '"success":true' \
+      && pass gaming.api "Wolf API socket answers" || fail gaming.api "Wolf API socket /run/wolf/wolf.sock does not answer"
+  fi
+  ss=$(ss -H -tulnp 2>/dev/null | awk '{print $1, $5}')
+  gp=""; for p in $GAMING_TCP; do grep -qE "^tcp .*:$p\$" <<<"$ss" || gp+=" tcp/$p"; done
+  for p in 47999 48200; do grep -qE "^udp .*:$p\$" <<<"$ss" || gp+=" udp/$p"; done
+  [[ -z $gp ]] && pass gaming.ports "Wolf listening on tcp $GAMING_TCP and udp 47999/48200" || fail gaming.ports "not listening:$gp"
+  fw=$(nft list table inet nixos-fw 2>/dev/null)
+  if grep -E 'iifname "?en\*"?' <<<"$fw" | grep -q 47989 && ! grep -E '47989|47984|48010|47999|48100|48200' <<<"$fw" | grep -E 'accept' | grep -qvE 'iifname|iif '; then
+    pass gaming.lan-only "Moonlight ports are accepted on en* only, not on all interfaces"
+  else fail gaming.lan-only "Moonlight ports missing from en* rules or open on every interface"; fi
+  lan_ip=${SMOKE_LAN_IP:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')}
+  if [[ -n $lan_ip ]]; then
+    [[ $(hc "$B" "http://$lan_ip:47989/serverinfo") == 200 ]] && pass gaming.serverinfo "Moonlight serverinfo answers on the LAN address" || fail gaming.serverinfo "no answer on $(mask_ip "$lan_ip"):47989"
+  else skip gaming.serverinfo "LAN address not found (set SMOKE_LAN_IP)"; fi
+  for p in /srv/apps/wolf /tank/games; do mountpoint -q "$p" && pass "gaming.mount.${p//\//_}" "$p mounted ($(zfs get -H -o value used "$(findmnt -n -o SOURCE "$p")" 2>/dev/null) used)" || fail "gaming.mount.${p//\//_}" "$p not mounted"; done
+  systemctl is-active --quiet homelab-gaming-watch && pass gaming.watch "homelab-gaming-watch active" || fail gaming.watch "homelab-gaming-watch not active"
+  j=/run/homelab-gaming/status.json
+  if [[ -r $j ]] && (( now - $(stat -c %Y "$j") < 60 )); then
+    pass gaming.status "status.json fresh: $(grep -oE '"(active|gaming_mode)": (true|false)' "$j" | tr '\n' ' ')"
+    grep -q '"active": false' "$j" && grep -q '"gaming_mode": true' "$j" && warn gaming.mode-stuck "gaming mode is on without a session (watcher grace is 90 s; manual mode shows manual_until)"
+  else fail gaming.status "$j missing or older than 60 s"; fi
+  [[ -d /srv/apps/wolf/Steam/.local/share/Steam/userdata || -n $(ls -d /srv/apps/wolf/*/Steam/.local/share/Steam/userdata /srv/apps/wolf/*/*/Steam/.local/share/Steam/userdata 2>/dev/null) ]] \
+    && pass gaming.steam-login "Steam has a logged-in user in the persistent state" || warn gaming.steam-login "no Steam login yet (owner: first streamed session, docs/gaming.md)"
+}
+
 # ============================================================================ MAIN
 printf 'awesomemediaserver smoke test  %s  host=%s\n' "$(date '+%F %T %Z')" "$(hostname)"
 want sys    && sec_system
@@ -846,6 +886,7 @@ want apps   && sec_apps
 want vpn    && sec_vpn
 want timers && sec_timers
 want backup && sec_backup
+want gaming && sec_gaming
 
 printf '\n'; c 1; printf 'Summary: '; c 0
 printf '%d PASS, %d FAIL, %d WARN, %d SKIP\n' "$NPASS" "$NFAIL" "$NWARN" "$NSKIP"

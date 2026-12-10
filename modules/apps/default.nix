@@ -17,6 +17,7 @@ in
     ./files.nix
     ./security.nix
     ./dashboard.nix
+    ./gaming.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
