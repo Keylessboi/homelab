@@ -146,6 +146,38 @@ def label(e):
     return unit
 
 
+# Lines from these units are never findings (feedback loop: the watcher's own "filed ... [log] <quoted
+# error>" lines and the auto-fix output quote the original ERROR text and would file new issues forever).
+# Only their unit failures count (failed_units/restarts are not affected).
+SELF_UNIT_RX = re.compile(r"^(homelab-log-watcher|homelab-autofix[^.]*)\.service$")
+SELF_IDENTS = {"homelab-complaints", "homelab-log-watcher", "homelab-agent-run"}
+# Devices homelab-spindown-idle stopped on purpose: the next probe of a stopped disk logs kernel I/O
+# errors ("Not Ready, initializing command required") that are expected while it is listed there.
+STOPPED_FILE = os.environ.get("LW_SPINDOWN_FILE", "/run/homelab-spindown/stopped")
+KERNEL_DEV_RX = re.compile(r"(?:\bdev |\[)(sd[a-z]+|nvme\d+n\d+|hd[a-z]+)(?:p?\d+)?[\],\s]")
+_transient = {}
+
+
+def stopped_disks():
+    try:
+        return {x.strip() for x in open(STOPPED_FILE) if x.strip()}
+    except OSError:
+        return set()
+
+
+def is_transient(unit):
+    """Ad-hoc units started with systemd-run (trials, tests) are somebody's experiment, not the system's
+    config: their output is not a finding. Also by name: *-trial*, *-test*, lw-test*."""
+    if not unit.endswith(".service"):
+        return False
+    if re.search(r"(-trial|-test)[^.]*\.service$|^lw-test", unit):
+        return True
+    if unit not in _transient:
+        r = run([SYSTEMCTL, "show", "-p", "Transient", "--value", unit])
+        _transient[unit] = r.stdout.strip() == "yes"
+    return _transient[unit]
+
+
 def load_ignore():
     rx = []
     if IGNORE_FILE and os.path.exists(IGNORE_FILE):
@@ -203,6 +235,7 @@ def tail_cursor():
 
 def scan(cursor, since, ignore, stats):
     hits = {}          # fp -> issue
+    stopped = stopped_disks()
     last = cursor
     for e in read_journal(cursor, since):
         if "__ERROR__" in e:
@@ -214,6 +247,11 @@ def scan(cursor, since, ignore, stats):
         unit = e.get("_SYSTEMD_UNIT") or ""
         if unit == "init.scope" or e.get("_TRANSPORT") == "audit":
             continue               # unit failures are handled through systemctl, not PID 1's lines
+        if SELF_UNIT_RX.match(unit) or e.get("SYSLOG_IDENTIFIER") in SELF_IDENTS:
+            continue
+        if unit and is_transient(unit):
+            stats["ignored"] += 1
+            continue
         msg = decode_message(e.get("MESSAGE"))
         if not msg or not msg.strip():
             continue
@@ -222,6 +260,11 @@ def scan(cursor, since, ignore, stats):
             continue
         name = label(e)
         text = msg.strip()[:2000]
+        if name == "kernel" and stopped:
+            m = KERNEL_DEV_RX.search(text + " ")
+            if m and m.group(1) in stopped:
+                stats["ignored"] += 1
+                continue
         if any(r.search(name + ": " + text) for r in ignore):
             stats["ignored"] += 1
             continue
@@ -243,6 +286,9 @@ def failed_units(ignore, stats):
         if not parts:
             continue
         unit = parts[0]
+        if is_transient(unit):
+            stats["ignored"] += 1
+            continue
         if any(x.search(unit + ": failed") for x in ignore):
             stats["ignored"] += 1
             continue
@@ -270,7 +316,7 @@ def restarts(state, ignore, stats, dry):
     if prev is not None:
         for u, n in cur.items():
             d = n - prev.get(u, 0) if n >= prev.get(u, 0) else n
-            if d < RESTART_DELTA:
+            if d < RESTART_DELTA or is_transient(u):
                 continue
             if any(x.search(u + ": restarted repeatedly") for x in ignore):
                 stats["ignored"] += 1

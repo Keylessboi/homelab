@@ -36,3 +36,13 @@
 
 # Kernel: the SAS HBA firmware tag mode notice is logged at error level on every boot.
 ^kernel: mpt\dsas_cm\d: overriding NVDATA EEDPTagMode
+
+# Navidrome: a client that gave up on a request (typing in the search box, scrolling) cancels its context;
+# and search strings with odd characters are rejected by the upstream FTS5 query builder. Upstream
+# behaviour, not something a config change can fix (the two ambiguous-id lines are already above).
+^navidrome\.service: .*level=error msg="(Failed to hydrate artwork info onto page|Error searching \w+).*(context canceled|fts5: syntax error)
+^navidrome\.service: .*level=error msg="SQL: .*(fts5: syntax error|ambiguous column name: id|context canceled)
+
+# Octo's fingerprinter (fpcalc) cannot decode a particular file (corrupt or unsupported source); the track is
+# still served. A content problem, not a service one.
+^podman-octo\.service: .*audio_fingerprinter: fpcalc could not decode

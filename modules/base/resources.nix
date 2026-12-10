@@ -7,9 +7,13 @@ let
   # Selection is generic; no serial/WWN lives in the repo. `--dry-run` only prints.
   spindown = pkgs.writeShellApplication {
     name = "homelab-spindown-idle";
-    runtimeInputs = with pkgs; [ util-linux coreutils gawk gnugrep config.boot.zfs.package sg3_utils hdparm ];
+    runtimeInputs = with pkgs; [ util-linux coreutils findutils gnused gawk gnugrep config.boot.zfs.package sg3_utils hdparm ];
     text = ''
       dry=0; [ "''${1:-}" = "--dry-run" ] && dry=1
+      # Kernel names of the disks stopped here: the log watcher ignores kernel I/O errors for exactly
+      # these devices (the next probe of a stopped disk fails with "Not Ready, initializing command required").
+      state=/run/homelab-spindown/stopped
+      if [ "$dry" = 0 ]; then mkdir -p /run/homelab-spindown && : > "$state" && chmod 644 "$state"; fi
       # Every disk that is an ancestor of a pool member device (covers LUKS/dm-backed pools).
       members=$(
         { zpool status -P 2>/dev/null | grep -oE '/dev/[^[:space:]]+' || true; } | while read -r p; do
@@ -29,11 +33,17 @@ let
         fi
         echo "idle $name ($tran): spin down"
         [ "$dry" = 1 ] && continue
+        # Record first: the I/O errors can start the moment the disk stops.
+        echo "$name" >> "$state"
+        # SCSI: stop through the generic node (/dev/sgN). Opening the block device read-write makes
+        # systemd-udevd re-probe it (blkid reads sector 0) as soon as it is closed, which then fails
+        # on the stopped disk and spams "I/O error, dev sdX".
+        sg=$(find "/sys/block/$name/device/scsi_generic" -mindepth 1 -maxdepth 1 -printf "%f" 2>/dev/null || true)
         case "$tran" in
-          sas|scsi|fc) sg_start --stop "/dev/$name" ;;
+          sas|scsi|fc) sg_start --stop "/dev/''${sg:-$name}" ;;
           sata|ata)    hdparm -y "/dev/$name" >/dev/null ;;
-          *)           echo "skip $name: transport $tran unsupported" ;;
-        esac || echo "failed to stop $name" >&2
+          *)           echo "skip $name: transport $tran unsupported"; sed -i "/^$name\$/d" "$state" ;;
+        esac || { echo "failed to stop $name" >&2; sed -i "/^$name\$/d" "$state"; }
       done
     '';
   };

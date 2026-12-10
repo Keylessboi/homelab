@@ -25,6 +25,11 @@ Per run, state in `/var/lib/homelab-log-watcher/state.json` (journal cursor, fin
 - **Restart loops**: a service whose `NRestarts` grew by 3 or more since the previous run.
 - **Fingerprint** = unit + message with numbers, ids, uuids, hashes and timestamps replaced. One issue
   per fingerprint per 12 h. At most 5 new issues per run (the rest become one "N more distinct problems").
+- **Built-in exclusions** (code, `watcher.py`): lines of `homelab-log-watcher.service`, `homelab-autofix*.service` and
+  the `homelab-complaints` CLI are never findings (they quote the original error: a feedback loop; their unit
+  failures still count); transient units started with `systemd-run` (and names `*-trial*`, `*-test*`, `lw-test*`) are
+  somebody's experiment and ignored for log lines, failures and restarts; kernel I/O errors for a disk listed in
+  `/run/homelab-spindown/stopped` (written by `homelab-spindown-idle` for the disks it stopped on purpose) are ignored.
 - **Ignore list**: `modules/base/log-watcher/ignore.txt` (regexes searched in `<unit>: <message>`, each
   with its reason) plus `homelab.logWatcher.ignore`. Seeded from the real journal of the cutover
   week; normal operation yields no issues.
