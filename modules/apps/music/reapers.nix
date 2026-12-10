@@ -7,6 +7,9 @@
 #                                            14 days (30 days on protected trackers).
 #                                            The cluster ran this as a DRY RUN (APPLY=0,
 #                                            ratio >= 1.0); the owner policy replaces both.
+#   music-import-ledger         every 15 min  append cellarr's downloadImported history events (download id /
+#                                            infohash + time) to /var/lib/music-imports/ledger.jsonl; the
+#                                            reapers' "imported" test (no hardlinks across datasets)
 #   qbit-stalled-reaper         every 15 min remove stalledDL torrents after STALL_HOURS
 #   qbit-dead-pruner            every 30 min remove dead swarms (checks the Lidarr queue first)
 #   qbit-protected-forcestart   every 10 min force-start protected-tracker torrents so the
@@ -21,7 +24,7 @@ let
   nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
   envFile = config.sops.templates."reapers.env".path;
 
-  mk = name: { script, calendar, env ? { }, description }: {
+  mk = name: { script, calendar, env ? { }, description, state ? null }: {
     services.${name} = {
       inherit description;
       after = [ "airvpn.service" "podman-cellarr.service" ];
@@ -42,7 +45,7 @@ let
         ProtectHome = true;
         PrivateTmp = true;
         NoNewPrivileges = true;
-      };
+      } // lib.optionalAttrs (state != null) { StateDirectory = state; StateDirectoryMode = "0755"; };
     };
     timers.${name} = {
       wantedBy = [ "timers.target" ];
@@ -59,12 +62,20 @@ let
       script = ./scripts/seed-reaper.py;
       calendar = "*-*-* 05:40:00";
       env = {
+        LEDGER = "/var/lib/music-imports/ledger.jsonl";
         QBIT_CATEGORY = "music";
         MIN_RATIO = "0";
         MIN_SEED_DAYS = "14";
         PROTECTED_MIN_SEED_DAYS = "30";
         APPLY = "1";
       };
+    })
+    (mk "music-import-ledger" {
+      description = "Record cellarr's finished imports in the import ledger (what the reapers treat as imported)";
+      script = ./scripts/music-import-ledger.py;
+      calendar = "*:0/15";
+      env = { LEDGER = "/var/lib/music-imports/ledger.jsonl"; };
+      state = "music-imports";
     })
     (mk "qbit-stalled-reaper" {
       description = "Remove stalled downloading torrents";

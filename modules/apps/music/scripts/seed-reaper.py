@@ -2,9 +2,11 @@
 """Remove seeded music torrents that were imported and have seeded long enough.
 
 Owner policy: a torrent is removed (with its files) only after it was imported
-AND has seeded for MIN_SEED_DAYS (default 14). "Imported" means every file has
-st_nlink > 1, i.e. the library holds the same inode (hardlink import), so removing
-the torrent cannot lose data. Protected trackers (PROTECTED_TRACKERS) are held for
+AND has seeded for MIN_SEED_DAYS (default 14). "Imported" means either the torrent's
+infohash is in the import ledger (LEDGER, written by music-import-ledger from cellarr's
+downloadImported history; the library is a separate dataset so there are no hardlinks) and
+the import is at least the minimum days old, or every file has st_nlink > 1 (hardlink
+import, kept as a second signal), so removing the torrent cannot lose data. Protected trackers (PROTECTED_TRACKERS) are held for
 PROTECTED_MIN_SEED_DAYS (default 30) instead.
 
 Deletes nothing unless APPLY=1. MIN_RATIO defaults to 0 (no ratio requirement).
@@ -23,6 +25,21 @@ PROTECTED_TRACKERS = [d.strip().lower() for d in
 MIN_SEED_DAYS = float(os.environ.get("MIN_SEED_DAYS", "14"))
 PROTECTED_MIN_SEED_DAYS = float(os.environ.get("PROTECTED_MIN_SEED_DAYS", "30"))
 APPLY = os.environ.get("APPLY", "0") == "1"
+LEDGER = os.environ.get("LEDGER", "/var/lib/music-imports/ledger.jsonl")
+import time
+
+def load_ledger():
+    ids = {}
+    try:
+        for line in open(LEDGER):
+            try:
+                e = json.loads(line); ids.setdefault(e["id"], e["ts"])
+            except (ValueError, KeyError):
+                pass
+    except OSError:
+        pass
+    return ids
+ledger = load_ledger()
 
 jar = http.cookiejar.CookieJar()
 op  = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -90,21 +107,30 @@ for t in torrents:
         print(f"  SKIP (no path on disk): {t['name'][:60]}")
         unsafe += 1
         continue
-    # every file must already be linked into the library
-    files, linked, size = 0, 0, 0
-    if os.path.isfile(path):
-        st = os.lstat(path); files, linked, size = 1, (1 if st.st_nlink > 1 else 0), st.st_size
+    # imported = in the import ledger (import at least need_days old) or every file hardlinked into the library
+    imp_ts = ledger.get(t["hash"].lower())
+    if imp_ts is not None:
+        age_d = (time.time() - imp_ts) / 86400.0
+        if age_d < need_days:
+            print(f"  HOLD  (imported {age_d:.1f}d ago, need {need_days}d) {t['name'][:50]}")
+            held_seedtime += 1
+            continue
+        files, linked, size = 1, 1, t.get("size", 0)
     else:
-        for dp, _, fns in os.walk(path):
-            for fn in fns:
-                try: st = os.lstat(os.path.join(dp, fn))
-                except OSError: continue
-                files += 1; size += st.st_size
-                if st.st_nlink > 1: linked += 1
-    if files == 0 or linked != files:
-        print(f"  KEEP  (not fully imported: {linked}/{files} linked) ratio={t['ratio']:.2f} {t['name'][:50]}")
-        unsafe += 1
-        continue
+        files, linked, size = 0, 0, 0
+        if os.path.isfile(path):
+            st = os.lstat(path); files, linked, size = 1, (1 if st.st_nlink > 1 else 0), st.st_size
+        else:
+            for dp, _, fns in os.walk(path):
+                for fn in fns:
+                    try: st = os.lstat(os.path.join(dp, fn))
+                    except OSError: continue
+                    files += 1; size += st.st_size
+                    if st.st_nlink > 1: linked += 1
+        if files == 0 or linked != files:
+            print(f"  KEEP  (not imported: not in ledger, {linked}/{files} linked) ratio={t['ratio']:.2f} {t['name'][:50]}")
+            unsafe += 1
+            continue
     print(f"  REAP  ratio={t['ratio']:.2f} files={files} {t['name'][:55]}")
     reaped += 1; freed += size
     if APPLY:

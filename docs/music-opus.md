@@ -60,12 +60,19 @@ Throughput measured on a sample: see the report of 2026-12-10 in the commit mess
   FLAC into the library path and the timer converts it. Its database then names `.flac` paths that no longer exist,
   which does not matter as long as nothing runs `beet update`/`ls` on old entries. The old config in
   `/tank/apps/beets/config.yaml` (hardlink import, convert plugin) is not used.
-- **Retention (important)**: `seed-reaper` and `soulseek-cleanup` decide "imported" by `st_nlink > 1`, i.e. a
-  hardlink between the download and the library. The library is now a different dataset from
-  `tank/media/downloads`, so a hardlink import is impossible (EXDEV: cellarr falls back to copying or fails) and
-  files are converted to new inodes anyway. Imported files will therefore look "not imported" to those reapers.
-  Both need a new "imported" test (for example: the library holds a file for that track) before the
-  retention timers are switched on again; see the report of this change. Until then they are held off during the migration.
+- **Retention / "imported" ledger**: the library is a different dataset from `tank/media/downloads` and files are
+  converted to new inodes, so the old test (`st_nlink > 1` = hardlinked into the library) cannot work. The signal is
+  now cellarr's own history: `music-import-ledger` (timer, every 15 min, `modules/apps/music/reapers.nix`) appends
+  every `downloadImported` event (download id = qBittorrent infohash for torrents, time of the import) to
+  `/var/lib/music-imports/ledger.jsonl` (first entry per id wins; manual entry: `music-import-ledger add-hash H`).
+  `seed-reaper` removes a torrent when it is in the ledger AND the import and its seeding time are each at least
+  14 days (30 on protected trackers); `st_nlink > 1` on every file is kept as a second signal. The ledger sync is
+  held off during the migration with the other writers (cellarr is stopped then; the sync also just exits 0 when
+  cellarr is unreachable). Soulseek: Octo downloads straight into the library dataset (`.octo-incoming`, moves, nothing
+  left behind) and cellarr has no imported slskd grabs in its history (all 176 imported grabs are Apple/torrent
+  clients), so `soulseek-cleanup` keeps its link-count rule plus the `unimportedGraceDays` (30) fallback; if cellarr
+  starts importing slskd downloads, extend the ledger with the slskd download id -> folder mapping.
+  Not covered: the sidecar staging dir (`cellarr-sidecar-staging`) has no reaper.
 
 ## Cutover and later
 `docs/music-cutover.md`. The old pool is mirrored into `tank` only after that, as before.

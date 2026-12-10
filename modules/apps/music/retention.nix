@@ -1,6 +1,7 @@
 # Download retention (owner policy 2026-12-09).
 #  - Music torrents: seed-reaper timer (reapers.nix): torrent + files are removed only after
-#    import (every file hardlinked into the library) AND 14 days of seeding (30 days on
+#    import (in the import ledger, written by music-import-ledger from cellarr's history, or every
+#    file hardlinked into the library) AND 14 days of seeding (30 days on
 #    protected trackers). qBittorrent's own global share limit is off (qbittorrent.nix).
 #  - Soulseek: files are removed once imported. The lidarr-slskd-stale-reaper only prunes
 #    never-started queue entries, so it does NOT do this; the cleanup below does, import-aware:
