@@ -13,7 +13,6 @@
 # string path on purpose: it must never be copied into the Nix store.
 { config, ... }:
 {
-  boot.initrd.systemd.enable = true;
 
   boot.initrd.network = {
     enable = true;
