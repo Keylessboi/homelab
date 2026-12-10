@@ -96,10 +96,12 @@ let
     echo "music copy pass finished OK; marker written"
   '';
 
+  # Octo stays up during the migration: its /music (download target) points at the real new
+  # library on tank (the copy has no --delete, so new downloads survive), while octo-sonic and
+  # Navidrome keep reading the read-only overlay. New downloads show up in Navidrome after the cutover.
   # Library writers (or jobs that act on the library): not started while migrating.
   writerServices = [
-    "podman-cellarr" "podman-cellarr-sidecar" "podman-octo" "podman-octo-sonic"
-    "podman-octo-yt-dlp-shim" "podman-lidarr-downloader"
+    "podman-cellarr" "podman-cellarr-sidecar" "podman-lidarr-downloader"
   ] ++ lib.optional config.homelab.music.custom.applemusic-decryptor.enable "podman-applemusic-decryptor";
   writerTimers = [
     "beets-import" "lidarr-slskd-stale-reaper" "qbit-stalled-reaper" "seed-reaper"
@@ -157,7 +159,17 @@ in
           StateDirectory = "music-migration";
         };
       };
-    } // lib.genAttrs writerServices (_: { wantedBy = lib.mkForce [ ]; });
+    } // lib.genAttrs writerServices (_: { wantedBy = lib.mkForce [ ]; })
+      // lib.genAttrs [ "podman-octo" "podman-octo-sonic" ] (_: {
+        after = [ "music-migration-mounts.service" ];
+        requires = [ "music-migration-mounts.service" ];
+      });
+
+    virtualisation.oci-containers.containers.octo.volumes = lib.mkForce [
+      "${musicReal}:/music"
+      "/tank/media:/data"
+      "/srv/apps/octo/config:/app/config"
+    ];
 
     systemd.timers = lib.genAttrs writerTimers (_: { wantedBy = lib.mkForce [ ]; });
   };

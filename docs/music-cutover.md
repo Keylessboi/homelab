@@ -66,3 +66,9 @@ rules). Checklist, not commands to run blindly:
       first: the new disk must be at least as large as the member). Watch the resilver to completion and
       run a scrub.
 - [ ] Remove the key file and the migration notes that no longer apply.
+
+## Note: Octo during the migration (2026-12-10)
+Octo, octo-sonic and the yt-dlp shim run during the migration. Octo's `/music` (its download
+target) points at the real new library (`/mnt/tank-media-real/library/music`); the copy has no
+`--delete`, so new downloads are kept. Navidrome only sees them after the cutover. Setting
+`homelab.music.migration.active = false` drops this override automatically.
