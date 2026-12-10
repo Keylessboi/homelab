@@ -10,7 +10,8 @@ let
   net = "notesnook";
   secret = name: config.sops.templates.${name}.path;
   # MongoDB runs in this stack (replica set rs0), so the connection string is not a secret.
-  mongoUrl = "mongodb://notesnook-db:27017/?replicaSet=rs0";
+  # The database name is also put in the URL path: identity derives its Mongo settings from it.
+  mongoUrl = db: "mongodb://notesnook-db:27017/${db}?replicaSet=rs0";
   common = {
     autoStart = true;
     extraOptions = [ "--network=${net}" ];
@@ -18,6 +19,20 @@ let
   # Hot small random-I/O state (mongo) lives on the NVMe; Garage object data (attachments)
   # and its metadata/identity keys stay on tank.
   mongoDir = "/srv/apps/notesnook-mongo";
+  # Server-to-server addressing (container names on the private network) plus the public
+  # URLs handed to clients. Without SELF_HOSTED and the *_SERVER_HOST/PORT pairs the .NET
+  # services default to http://localhost:80 for their peers and sit in a silent retry loop
+  # at startup (no listener, no log output).
+  peers = ''
+    SELF_HOSTED=1
+    IDENTITY_SERVER_HOST=notesnook-identity
+    IDENTITY_SERVER_PORT=8264
+    IDENTITY_SERVER_URL=https://notesnook-auth.${domain}
+    SSE_SERVER_HOST=notesnook-sse
+    SSE_SERVER_PORT=7264
+    MONOGRAPH_PUBLIC_URL=https://notesnook-mono.${domain}
+  '';
+  idOwner = { user = "1000"; group = "1000"; mode = "0750"; };
   requiresNet = {
     after = [ "podman-network-${net}.service" ];
     requires = [ "podman-network-${net}.service" ];
@@ -45,27 +60,45 @@ in
         SMTP_PORT=${p."notesnook/SMTP_PORT"}
         SMTP_USERNAME=${p."notesnook/SMTP_USERNAME"}
         SMTP_PASSWORD=${p."notesnook/SMTP_PASSWORD"}
-        MONGODB_CONNECTION_STRING=${mongoUrl}
-      '';
+        MONGODB_CONNECTION_STRING=${mongoUrl "notesnook"}
+        MONGODB_DATABASE_NAME=notesnook
+        S3_SERVICE_URL=https://notesnook-files.${domain}
+        S3_INTERNAL_SERVICE_URL=http://notesnook-garage:3900
+        S3_REGION=garage
+        S3_BUCKET_NAME=attachments
+        NOTESNOOK_APP_HOST=https://app.notesnook.com
+        NOTESNOOK_SERVER_PORT=5264
+        ${peers}'';
     };
     "notesnook-identity.env" = {
       restartUnits = [ "podman-notesnook-identity.service" ];
       content = ''
         NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
-        MONGODB_CONNECTION_STRING=${mongoUrl}
-      '';
+        MONGODB_CONNECTION_STRING=${mongoUrl "identity"}
+        MONGODB_DATABASE_NAME=identity
+        AUTH_SERVER_URL=https://notesnook-auth.${domain}
+        NOTESNOOK_SERVER_URL=https://notesnook-api.${domain}
+        NOTESNOOK_APP_HOST=https://app.notesnook.com
+        NOTESNOOK_SERVER_HOST=notesnook-sync
+        NOTESNOOK_SERVER_PORT=5264
+        ${peers}'';
     };
     "notesnook-sse.env" = {
       restartUnits = [ "podman-notesnook-sse.service" ];
       content = ''
         NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
-      '';
+        ${peers}'';
     };
     "notesnook-monograph.env" = {
       restartUnits = [ "podman-notesnook-monograph.service" ];
       content = ''
         NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
-        MONGODB_CONNECTION_STRING=${mongoUrl}
+        MONGODB_CONNECTION_STRING=${mongoUrl "notesnook"}
+        MONGODB_DATABASE_NAME=notesnook
+        API_HOST=http://notesnook-sync:5264/
+        PUBLIC_URL=https://notesnook-mono.${domain}
+        HOST=0.0.0.0
+        PORT=3000
       '';
     };
     # Garage config: only the secrets are from sops. TODO verify the rest against the
@@ -75,7 +108,7 @@ in
       content = ''
         metadata_dir = "/var/lib/garage/meta"
         data_dir = "/var/lib/garage/data"
-        db_engine = "lmdb"
+        db_engine = "sqlite"
         replication_factor = 1
         rpc_bind_addr = "0.0.0.0:3901"
         rpc_secret = "${p."notesnook/NOTESNOOK_GARAGE_RPC_SECRET"}"
@@ -124,7 +157,11 @@ in
       group = "root";
       mode = "0750";
     };
-  });
+  }) // {
+    # The identity image runs as uid 1000 (dotnetuser); it must own the key directories.
+    "/tank/apps/notesnook/identity/keystore" = { d = idOwner; Z = idOwner; };
+    "/tank/apps/notesnook/identity/dataprotection" = { d = idOwner; Z = idOwner; };
+  };
 
   virtualisation.oci-containers.containers = {
     notesnook-db = common // {

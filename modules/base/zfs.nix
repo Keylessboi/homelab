@@ -153,6 +153,8 @@ in
   services.syncoid = {
     enable = true;
     interval = "hourly";
+    # Module default plus destroy, so syncoid can prune its own sync snapshots on the target.
+    localTargetAllow = [ "change-key" "compression" "create" "mount" "mountpoint" "receive" "rollback" "destroy" ];
     commands = {
       "rpool/apps" = {
         target = "tank/replicas/rpool/apps";
@@ -183,6 +185,12 @@ in
         || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas
       ${zfs} list -H tank/replicas/rpool >/dev/null 2>&1 \
         || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas/rpool
+      # Pre-create the receive parents so syncoid's delegation (zfs allow on the dataset,
+      # run before each sync) always lands on an existing dataset, not just the grandparent.
+      ${zfs} list -H tank/replicas/rpool/apps >/dev/null 2>&1 \
+        || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas/rpool/apps
+      ${zfs} list -H tank/replicas/rpool/postgres >/dev/null 2>&1 \
+        || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas/rpool/postgres
     '';
   };
   systemd.services.syncoid-rpool-apps = {

@@ -46,9 +46,12 @@ in
   vpnNamespaces.airvpn = {
     enable = true;
     wireguardConfigFile = config.sops.templates."airvpn.conf".path;
-    # LAN and the podman network (cellarr, octo, qui, lidarr-downloader) may reach the namespace.
-    accessibleFrom = [ "192.168.1.0/24" l.subnet ];
-    # Web UIs exposed on the host (qBittorrent 8080, slskd 5030).
+    # Only the podman network (cellarr, octo, qui, lidarr-downloader) and the host itself reach the
+    # namespace, via its address (see nsAddr users). The LAN is deliberately excluded.
+    accessibleFrom = [ l.subnet ];
+    # The mappings are also what opens these ports on the namespace's own INPUT chain, so they
+    # are required for the host/podman access. They DNAT the host's 8080/5030 from any interface,
+    # though; the LAN-facing part is dropped in networking.firewall.extraCommands below.
     portMappings = [
       { from = 8080; to = 8080; }
       { from = 5030; to = 5030; }
@@ -58,5 +61,20 @@ in
       { port = 42399; protocol = "both"; }
       { port = 6874; protocol = "both"; }
     ];
+  };
+
+  # Only 22/80/443 may be reachable from the LAN: the DNAT above forwards LAN packets for the
+  # qBittorrent/slskd web UIs straight into the namespace, past the INPUT rules, so drop every
+  # forwarded packet to them that does not come from the podman network. Host-originated
+  # traffic (Caddy, qui via the namespace address) is not forwarded and is unaffected.
+  networking.nftables.tables.vpn-ui-guard = {
+    family = "inet";
+    content = ''
+      chain forward {
+        type filter hook forward priority filter - 1; policy accept;
+        ip daddr 192.168.15.1 tcp dport { 8080, 5030 } ip saddr != ${l.subnet} drop
+        ip6 daddr fd93:9701:1d00::2 tcp dport { 8080, 5030 } drop
+      }
+    '';
   };
 }

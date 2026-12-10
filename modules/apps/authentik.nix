@@ -73,6 +73,8 @@ in
       cmd = [ "worker" ];
       # Separate metrics port: both containers share the host network.
       environment = commonEnv // {
+        AUTHENTIK_LISTEN__HTTP = "127.0.0.1:9002";
+        AUTHENTIK_LISTEN__HTTPS = "127.0.0.1:9444";
         AUTHENTIK_LISTEN__METRICS = "127.0.0.1:9301";
       };
       environmentFiles = [ envFile ];

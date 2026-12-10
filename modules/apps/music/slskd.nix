@@ -64,6 +64,10 @@
   };
 
   systemd.tmpfiles.settings."10-slskd" = {
+    # The restore left the media tree parents root:root 0700, so the media user could not even
+    # traverse to /tank/media/downloads/soulseek. Own the (non-recursive) parents here.
+    "/tank/media/downloads".d = { user = "media"; group = "media"; mode = "0775"; };
+    "/tank/media/library".d = { user = "media"; group = "media"; mode = "0775"; };
     "/srv/apps/slskd".d = { user = "media"; group = "media"; mode = "0750"; };
     "/srv/scratch/slskd-incomplete".d = { user = "media"; group = "media"; mode = "0750"; };
     "/tank/media/downloads/soulseek".d = { user = "media"; group = "media"; mode = "0775"; };
