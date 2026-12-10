@@ -144,7 +144,6 @@ in
   };
 
   systemd.tmpfiles.settings."10-notesnook" = lib.genAttrs [
-    mongoDir
     "/tank/apps/notesnook/garage"
     "/tank/apps/notesnook/garage/meta"
     "/tank/apps/notesnook/garage/data"
@@ -158,6 +157,10 @@ in
       mode = "0750";
     };
   }) // {
+    # The mongo image runs mongod as uid/gid 999. A root-owned "d" rule here made every
+    # nixos switch (systemd-tmpfiles-resetup) chown /data/db back to root while mongod ran,
+    # so WiredTiger hit EACCES on its journal dir, panicked and dumped core.
+    ${mongoDir}.d = { user = "999"; group = "999"; mode = "0750"; };
     # The identity image runs as uid 1000 (dotnetuser); it must own the key directories.
     "/tank/apps/notesnook/identity/keystore" = { d = idOwner; Z = idOwner; };
     "/tank/apps/notesnook/identity/dataprotection" = { d = idOwner; Z = idOwner; };
