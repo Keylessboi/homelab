@@ -157,6 +157,7 @@ in
         "music-opus-convert"
         "homelab-storage-scan"
         "beets-import"
+        "lidarr-search-sniper"
         "homelab-autofix"
         "immich-machine-learning"
       ];

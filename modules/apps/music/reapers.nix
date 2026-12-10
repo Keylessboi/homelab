@@ -14,6 +14,8 @@
 #   qbit-dead-pruner            every 30 min remove dead swarms (checks the Lidarr queue first)
 #   qbit-protected-forcestart   every 10 min force-start protected-tracker torrents so the
 #                                            queue never stops them announcing
+#   lidarr-search-sniper        hourly :17   AlbumSearch for the 10 least recently searched missing albums
+#                                            (cellarr has no "SearchSniper" command; not run during the migration or a stream)
 #   lidarr-slskd-stale-reaper   every 30 min drop Soulseek queue entries queued at 0% for 7 days
 #                                            (queue hygiene; NOT the import cleanup, see retention.nix)
 #
@@ -95,6 +97,12 @@ let
       description = "Force-start protected-tracker torrents";
       script = ./scripts/qbit-protected-forcestart.py;
       calendar = "*:0/10";
+    })
+    (mk "lidarr-search-sniper" {
+      description = "Search a rotating batch of missing albums in cellarr (old lidarr-search-sniper)";
+      script = ./scripts/lidarr-search-sniper.py;
+      calendar = "*:17:00";
+      env = { BATCH = "10"; };
     })
     (mk "lidarr-slskd-stale-reaper" {
       description = "Remove stale queued Soulseek entries from the Lidarr-compatible queue";

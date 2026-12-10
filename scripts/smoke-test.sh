@@ -105,7 +105,7 @@ emit() {  # emit STATUS NAME DETAIL
   c "$col"; printf '%-4s' "$st"; c 0; printf ' %-26s %s\n' "$name" "$det"
 }
 pass() { emit PASS "$@"; }; MIG=0; systemctl cat music-migration-mounts.service >/dev/null 2>&1 && MIG=1   # homelab.music.migration.active
-MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader)|cellarr\..*|beets\..*|navidrome\.songs|timer\.(seed-reaper|soulseek-cleanup|qbit-stalled-reaper|qbit-dead-pruner|qbit-protected-forcestart|lidarr-slskd-stale-reaper|beets-import))$'
+MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader)|cellarr\..*|beets\..*|navidrome\.songs|timer\.(seed-reaper|soulseek-cleanup|qbit-stalled-reaper|qbit-dead-pruner|qbit-protected-forcestart|lidarr-slskd-stale-reaper|lidarr-search-sniper|beets-import))$'
 # During the music migration the library writers/stack are off by design: report them as WARN, not FAIL.
 fail() { if (( MIG )) && [[ $1 =~ $MIG_OFF_RE ]]; then emit WARN "$1" "off by design during music migration: ${*:2}"; else emit FAIL "$@"; fi; }; warn() { emit WARN "$@"; }; skip() { emit SKIP "$@"; }
 hdr() { CUR_SEC=$1; printf '\n'; c 1; printf '== %s ==\n' "$1"; c 0; }
@@ -804,6 +804,7 @@ sec_timers() {
   timer_check timer.qbit-dead-pruner qbit-dead-pruner 5400         # every 30 min
   timer_check timer.qbit-protected-forcestart qbit-protected-forcestart 3600
   timer_check timer.lidarr-slskd-stale-reaper lidarr-slskd-stale-reaper 5400
+  timer_check timer.lidarr-search-sniper lidarr-search-sniper 7200
   timer_check timer.beets-import beets-import 5400                 # skipped quietly on an empty inbox
   for j in seed-reaper soulseek-cleanup qbit-stalled-reaper qbit-dead-pruner lidarr-slskd-stale-reaper; do
     e=$(journalctl -u "$j.service" -n 40 --no-pager -o cat 2>/dev/null | grep -ciE 'traceback|login failed|error|exception')

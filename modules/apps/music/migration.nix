@@ -92,7 +92,7 @@ let
   ] ++ lib.optional config.homelab.music.custom.applemusic-decryptor.enable "podman-applemusic-decryptor";
   writerTimers = [
     "beets-import" "lidarr-slskd-stale-reaper" "qbit-stalled-reaper" "seed-reaper" "music-import-ledger"
-    "qbit-dead-pruner" "qbit-protected-forcestart"
+    "qbit-dead-pruner" "qbit-protected-forcestart" "lidarr-search-sniper"
   ];
 in
 {
