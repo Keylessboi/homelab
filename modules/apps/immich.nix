@@ -51,6 +51,33 @@ in
         accelDecode = false; # hardware encode only; decode on CPU is robust for odd phone codecs
         preferredHwDevice = "/dev/dri/renderD128";
       };
+      # Sign in with Authentik, as on the old cluster (its immich.json; the cutover had not
+      # carried it over). The client secret comes from the migrated config JSON in sops.
+      oauth = {
+        enabled = true;
+        issuerUrl = "https://authentik.${config.homelab.apps.domain}/application/o/immich/";
+        clientId = "immich-oidc";
+        clientSecret._secret = "/run/immich-oauth/client-secret";
+        scope = "openid email profile";
+        signingAlgorithm = "RS256";
+        profileSigningAlgorithm = "none";
+        storageLabelClaim = "preferred_username";
+        storageQuotaClaim = "immich_quota";
+        roleClaim = "immich_role";
+        defaultStorageQuota = 0;
+        buttonText = "Sign in with Authentik";
+        autoRegister = true;
+        autoLaunch = false;
+        mobileOverrideEnabled = true;
+        mobileRedirectUri = "https://immich.${config.homelab.apps.domain}/api/oauth/mobile-redirect";
+        timeout = 30000;
+      };
+      # Also from the old immich.json.
+      integrityChecks = {
+        missingFiles = { enabled = true; cronExpression = "0 03 * * 0"; };
+        untrackedFiles = { enabled = true; cronExpression = "0 03 * * 0"; };
+        checksumFiles = { enabled = true; cronExpression = "0 03 * * *"; timeLimit = 3600000; percentageLimit = 1; };
+      };
     };
     machine-learning.enable = true;
     # Grants immich-server the render node (the unit otherwise has PrivateDevices); also shared
@@ -58,6 +85,28 @@ in
     accelerationDevices = [ "/dev/dri/renderD128" ];
   };
   users.users.${config.services.immich.user}.extraGroups = [ "render" "video" ];
+
+  # OAuth client secret: extracted from the migrated immich.json (sops) into a root-only file
+  # that immich-server's config renderer loads via LoadCredential.
+  sops.secrets."immich-config/IMMICH_CONFIG_JSON" = { };
+  systemd.services.immich-oauth-secret = {
+    description = "Extract Immich's OAuth client secret from the migrated config";
+    before = [ "immich-server.service" ];
+    requiredBy = [ "immich-server.service" ];
+    after = [ "sops-install-secrets.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      RuntimeDirectory = "immich-oauth";
+      RuntimeDirectoryMode = "0700";
+      RuntimeDirectoryPreserve = true;
+      UMask = "0077";
+    };
+    script = ''
+      ${pkgs.jq}/bin/jq -je '.oauth.clientSecret' ${config.sops.secrets."immich-config/IMMICH_CONFIG_JSON".path} \
+        > /run/immich-oauth/client-secret
+    '';
+  };
 
   # The module only fixes mode on an existing mediaLocation; make sure it exists.
   systemd.tmpfiles.settings."10-immich-data"."/tank/apps/immich/library".d = {
