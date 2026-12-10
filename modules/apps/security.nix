@@ -89,6 +89,10 @@ in
 
     # Access logs: one JSON file per vhost, group-readable by the crowdsec user. The
     # rate-limit snippet is appended to each vhost's extraConfig (merged as lines).
+    # Third-party directive: Caddy needs its position in the handler chain.
+    services.caddy.globalConfig = ''
+      order rate_limit before basic_auth
+    '';
     services.caddy.virtualHosts = lib.genAttrs hostsAbs (host: {
       logFormat = ''
         output file ${logDir}/access-${host}.log {
@@ -181,6 +185,8 @@ in
               reason = "trusted networks";
               ip = cfg.whitelistIps;
               cidr = [
+                "127.0.0.0/8"
+                "::1/128"
                 "10.0.0.0/8"
                 "172.16.0.0/12"
                 "192.168.0.0/16"
