@@ -26,7 +26,12 @@ in
     description = "Load ZFS encryption key for pool tank";
     after = [ "zfs-import-tank.service" ];
     requires = [ "zfs-import-tank.service" ];
-    before = [ "zfs-mount.service" ];
+    before = [ "zfs-mount.service" "shutdown.target" ];
+    conflicts = [ "shutdown.target" ];
+    # Like the NixOS zfs-import-* units: without this the unit is ordered after basic.target,
+    # which is after local-fs.target, which zfs-mount.service is before -> ordering cycle, and
+    # systemd drops zfs-mount at boot (tank's datasets stay unmounted).
+    unitConfig.DefaultDependencies = false;
     wantedBy = [
       "zfs-mount.service"
       "multi-user.target"
@@ -64,9 +69,11 @@ in
       dev=/dev/disk/by-partlabel/disk-nvme-l2arc
       [ -e "$dev" ] || { echo "no L2ARC partition"; exit 0; }
       real=$(readlink -f "$dev")
-      if ${config.boot.zfs.package}/bin/zpool status -P tank | grep -q -e "$dev" -e "$real"; then
-        exit 0
-      fi
+      # The pool may list the cache under any alias (by-id, by-partlabel, /dev/nvme...): compare
+      # resolved paths, otherwise a re-add fails with "part of pool tank".
+      for p in $(${config.boot.zfs.package}/bin/zpool status -P tank | grep -oE '/dev/[^[:space:]]+'); do
+        [ "$(readlink -f "$p")" = "$real" ] && exit 0
+      done
       ${config.boot.zfs.package}/bin/zpool add tank cache "$dev"
     '';
   };
