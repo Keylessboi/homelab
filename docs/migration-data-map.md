@@ -1,26 +1,44 @@
 # Migration data map (k3s/NFS -> native NixOS)
 
 Goal: no new passwords. Every app keeps its existing data directory or database; accounts,
-API keys and sessions survive. Old paths are on the previous host (`/extra/nfs-csi/...` are
-the NFS-CSI volumes, `local-path` volumes are under `/var/lib/rancher/k3s/storage/<pv>_<ns>_<pvc>`);
-new paths are on `tank` (bulk) or on the NVMe `rpool` (hot state under `/srv/apps`, see `docs/storage.md`). Rsync with `-aHAX --numeric-ids`, then `chown -R media:media` the
-dirs marked media (the containers run as uid 1000, gid 1001 = media; the cluster used
-gid 1000). Stop the old workloads first (scale to 0).
+API keys and sessions survive. Old paths are on the previous host, in three kinds of place
+(verified against the live pods, `private/evidence/live-volumes.md`):
+
+- `/extra/nfs-csi/...`: ZFS dataset `tank/extra` of the old data pool. Survives the NVMe wipe.
+  The "`*-nas`" volumes (qBittorrent, slskd, Octo, beets config) are static local PVs that point
+  at the same `/extra/nfs-csi/...` directories (ZFS, not NVMe).
+- `/var/lib/rancher/k3s/storage/<pv>_<ns>_<pvc>` on node `nas`: the NAS root NVMe, WIPED by the
+  install. Only these four were on it: Notesnook Mongo, cellarr-shadow-data, cellarr-sidecar-config,
+  lidarr-downloader-config (plus the legacy `lidarr-config-nas`, 22 GB).
+- `/var/lib/rancher/k3s/storage/...` on node `k3s-server` (a separate VM, survives): the CNPG
+  PostgreSQL volume (`app-databases-1`, 25 GB; handled through dumps) and `crowdsec-db-pvc`.
+
+Staging copies were made with `rsync -aHAX --numeric-ids` into `/tank/migration-staging/<name>`
+(on the new pool, after the rename) and are placed by `scripts/restore-after-install.sh`
+(next section). Containers run as uid 1000, gid 1001 = media (the cluster used gid 1000);
+the script chowns media-owned data accordingly. Stop the old workloads first (scale to 0).
+Not on the NAS (no kept app uses it): all 21 JuiceFS PVs are Released and the JuiceFS data
+(MinIO bucket `juicefs/homelab`, 507 MB) is stale history, so nothing from it is migrated.
 
 | App | Old location | New location | DB dump/restore? |
 |---|---|---|---|
-| Immich | NFS `/extra/nfs-csi/immich/immich-library` (+ `immich-thumbs-local-tank`) | originals/library/upload/profile/backups `/tank/apps/immich/library`; thumbs + encoded-video (`immich-thumbs-local-tank`) `/srv/apps/immich-cache/{thumbs,encoded-video}` (bind-mounted into the media location) | YES: Postgres (CNPG) dump -> native PostgreSQL (vectorchord) |
-| Vaultwarden | NFS `/extra/nfs-csi/vaultwarden/vaultwarden-data` (attachments, rsa_key.pem, sends, icon_cache) | `/srv/apps/vaultwarden` | YES: database `vaultwarden` (CNPG) -> native PostgreSQL; keep `rsa_key.pem` |
+| Immich | NFS `/extra/nfs-csi/immich/immich-library` (349 GB: `library`, `upload`, `profile`, `backups`, `encoded-video`, and a stale `thumbs/` shadowed in the pod) and `immich-thumbs-local-tank` (4.5 GB, mounted only at `/data/thumbs`) | originals/library/upload/profile/backups `/tank/apps/immich/library` (copied straight from the library PVC, never staged: 111 GB were free); `thumbs` from the thumbs PVC and `encoded-video` from the LIBRARY PVC (not the thumbs PVC) go to `/srv/apps/immich-cache/{thumbs,encoded-video}` (bind-mounted into the media location). The stale `thumbs/` inside the library copy is dead weight | YES: Postgres (CNPG) dump -> native PostgreSQL (vectorchord). The DB stores absolute paths (old pod: `/data/...`), rewritten by `immich-paths` |
+| Vaultwarden | NFS `/extra/nfs-csi/vaultwarden/vaultwarden-data` (only 1.2 MB: rsa_key.pem, attachments, sends, icon_cache; the real data is in Postgres) | `/srv/apps/vaultwarden` | YES: database `vaultwarden` (CNPG) -> native PostgreSQL; keep `rsa_key.pem` |
 | Authentik | no volume; everything in Postgres (CNPG) | none (`/srv/apps/authentik/{media,templates,certs}` start empty) | YES: pg_dump of the authentik DB -> native PostgreSQL. Same `AUTHENTIK_SECRET_KEY` as the old cluster (images pinned to 2026.8.7, same as source) |
-| Notesnook | MongoDB local-path PVC `data-notesnook-db-0`; Garage NFS `.../notesnook/notesnook-garage-tank`; identity keys NFS `.../notesnook/identity-server-keys-tank` | Mongo `/srv/apps/notesnook-mongo`; Garage and identity keys `/tank/apps/notesnook/{garage,identity}` | NO for files (copy the Mongo data dir with the writer stopped); optional mongodump as safety |
-| Navidrome | NFS `.../navidrome/navidrome-data-nas-tank` (navidrome.db, cache) | `/srv/apps/navidrome/data` | NO (SQLite file copy). Library root is `/music` in the DB; the unit bind-mounts `/tank/media/library/music` there. Remove the old `/spatial` library in the UI |
-| cellarr data | local-path PVC `cellarr-shadow-data` (`/cellarr`, includes `.migrated-from-lidarr`) | `/srv/apps/cellarr/data` | NO (SQLite/own files) |
-| cellarr sidecar | local-path PVC `cellarr-sidecar-config` (hotio config + AppleMusicarr plugin under `plugins/`) | `/srv/apps/cellarr/sidecar-config` | NO |
-| lidarr-downloader | local-path PVC `lidarr-downloader-config` | `/srv/apps/cellarr/lidarr-downloader` | NO |
-| Octo | NFS `/extra/nfs-csi/downloads/octo-config-nas` | `/srv/apps/octo/config` | NO |
-| qui | NFS `.../downloads/qui-config` | `/srv/apps/qui` | NO (users + stored qBittorrent instance + OIDC settings in its DB) |
-| qBittorrent | NFS `.../downloads/qbittorrent-config-nas` (`qBittorrent/` with BT_backup, categories.json) | `/srv/apps/qbittorrent/qBittorrent/{data/BT_backup,config/categories.json}` | NO. `qBittorrent.conf` is regenerated from the sops template (modules/apps/music/qbittorrent.nix); copying BT_backup is optional because most torrents were trimmed |
-| slskd | NFS `.../downloads/slskd-config-nas` | `/srv/apps/slskd` | NO. Re-add the API key (role readwrite, cidr = podman net + LAN) in slskd.yml for cellarr/Octo |
+| Notesnook | MongoDB: local-path PVC `data-notesnook-db-0` on the NAS NVMe (542 MB); Garage: NFS `.../notesnook/notesnook-garage-tank` (1.6 GB; the older local-path `notesnook-garage` is stale, do not copy); identity keys: NFS `.../notesnook/identity-server-keys-tank/{keystore,dataprotection}` (2.9 KB, irreplaceable; pod subPaths `/app/keystore`, `/app/.aspnet/DataProtection-Keys`) | Mongo `/srv/apps/notesnook-mongo`; Garage `/tank/apps/notesnook/garage/{meta,data}`; identity `/tank/apps/notesnook/identity/{keystore,dataprotection}` (one mount per subdirectory) | Mongo: `mongorestore` of `mongo.archive.gz` into a fresh replica set (the raw data dir carries the old pod hostname in its replica-set config; kept in staging as fallback). Files: plain copy |
+| Navidrome | NFS `.../navidrome/navidrome-data-nas-tank` (4.2 GB, mostly cache; the other `navidrome-data*` PVCs are stale) | `/srv/apps/navidrome/data` (cache skipped: it regenerates) | NO (SQLite file copy). Library root is `/music` in the DB; the unit bind-mounts `/tank/media/library/music` there. Remove the old `/spatial` library in the UI |
+| cellarr data | local-path PVC `cellarr-shadow-data` on the NAS NVMe (23 GB; `/cellarr`, includes `.migrated-from-lidarr`) | `/srv/apps/cellarr/data` | NO (SQLite/own files) |
+| cellarr sidecar | local-path PVC `cellarr-sidecar-config` on the NAS NVMe (5.0 GB although the PVC says 1Gi; hotio config + AppleMusicarr plugin under `plugins/`) | `/srv/apps/cellarr/sidecar-config` | NO |
+| lidarr-downloader | local-path PVC `lidarr-downloader-config` on the NAS NVMe (336 MB) | `/srv/apps/cellarr/lidarr-downloader` | NO |
+| AppleMusic wrapper state | copied from the cluster into staging as `applemusic-wrapper-state` (optional container, disabled by default) | `/srv/apps/cellarr/applemusic-wrapper-state` | NO |
+| legacy lidarr config | local-path PVC `lidarr-config-nas` on the NAS NVMe (22 GB), mounted read-only by cellarr's one-shot `migrate` init container | NOT restored; stays in staging as `lidarr-config-legacy` (only needed to re-run the lidarr -> cellarr migration) | NO |
+| Octo | static local PV `octo-config-nas` = `/extra/nfs-csi/downloads/octo-config-nas` (2.6 GB) | `/srv/apps/octo/config` | NO |
+| qui | NFS `.../downloads/qui-config` (22 MB) | `/srv/apps/qui` | NO (users + stored qBittorrent instance + OIDC settings in its DB) |
+| qBittorrent | static local PV `qbittorrent-config-nas` = `/extra/nfs-csi/downloads/qbittorrent-config-nas` (85 MB; `qBittorrent/` with BT_backup, categories.json) | `/srv/apps/qbittorrent/qBittorrent/{data/BT_backup,config/categories.json}` | NO. `qBittorrent.conf` is regenerated from the sops template (modules/apps/music/qbittorrent.nix); BT_backup is restored only if the torrent data directory is not empty (resume data for missing files is useless) |
+| slskd | static local PV `slskd-config-nas` = `/extra/nfs-csi/downloads/slskd-config-nas` (1.9 GB; the volume was the whole `/app` dir) | `/srv/apps/slskd` (databases; old `slskd.yml` parked as `slskd.yml.migrated-old`, logs skipped) | NO. Re-add the API key (role readwrite, cidr = podman net + LAN) in slskd.yml for cellarr/Octo |
+| seedboxapi | NFS `.../downloads/seedboxapi-config` (645 bytes, container in the qbittorrent pod) | `/tank/apps/seedboxapi` | NO |
+| beets | static local PV `beets-config-nas` = `/extra/nfs-csi/music/beets-config` (1.1 GB; same directory as the unused `beets-config` PVC) | `/tank/apps/beets` (media-owned; the old `config.yaml` is kept there, not active until `useGeneratedConfig = false`) | NO |
+| CrowdSec | config NFS `crowdsec-config-pvc` (2.4 MB); decisions DB local-path `crowdsec-db-pvc` on `k3s-server` (3.6 MB) | NOT restored: native CrowdSec has a new layout, bans rebuild from the logs | NO |
 | SFTPGo (new) | - | `/tank/apps/files` | new, no migration (Nextcloud files stay on tank until trimmed) |
 | Media | NFS `.../data/media/music`, `.../data/torrents/*` | `/tank/media/library/music`, `/tank/media/downloads/{torrents,soulseek}` | NO |
 
@@ -53,3 +71,54 @@ from the old Traefik address.
 Torrents: removed after import AND 14 days seeding (seed-reaper timer, import = hardlinked into the
 library; 30 days on protected trackers). Soulseek: hardlink-imported files removed after 6 h, empty
 dirs removed, never-imported leftovers after 30 days (retention.nix). See file headers for limits.
+
+## Restore procedure (`scripts/restore-after-install.sh`)
+
+Run as root on the server after the full configuration is switched on; every step is a function,
+`--step <name>` runs one (comma list allowed), `--all` runs the safe default order, `--list`
+describes the steps, `DRY_RUN=1` prints mutations, `FORCE=1` repeats a finished copy step. Log:
+`/root/restore.log`; finished steps: `/root/restore.state/`. Order and why:
+
+1. `pool-new`: imports `newtank` as `tank` (`zpool import -f -N`), picks the key that unlocks it
+   (`tank.key`, else `tank-new.key`), sets keylocation and `mountpoint=/tank`, creates
+   `tank/{apps,media,backups,replicas}` if missing, clears empty stub directories left on the root
+   dataset by an early tmpfiles run (ZFS refuses to mount over them), mounts, creates the library
+   and app directories, and re-runs `systemd-tmpfiles`. If the OLD pool was auto-imported as `tank`
+   at boot (same name, `extraPools`), it is exported first and the L2ARC partition that
+   `zfs-l2arc-tank` may have added to it is removed.
+2. `pool-old`: `zpool import -f -N -o readonly=on -R /oldtank <guid> oldtank`, `load-key -L` per
+   locked encryption root with `oldtank.key`, then mounts that pool only (no `zfs mount -a`).
+   The music source is `/oldtank/extra/nfs-csi/data/media/music`.
+3. `stop-apps`, then the copy steps below, so no app writes while data is placed.
+4. Music: `music-bind` makes `/mnt/tank-media-real` a NON-recursive bind of the `tank/media`
+   dataset (a plain bind does not carry sub-mounts, so it always shows the real directory), then
+   binds the old music read-only over `/tank/media/library/music`. `music-rsync-start` runs
+   `rsync -aHAX --numeric-ids --chown=1000:1001 --partial-dir` old -> `/mnt/tank-media-real/library/music/`
+   as the transient unit `restore-music-rsync` (idle I/O class, restarts on failure, resumable:
+   rerun skips finished files). While the bind is active, apps that write the library or reap
+   based on it (cellarr, lidarr-downloader, octo, beets, reaper and cleanup timers) are NOT started.
+   Mounts are not persistent: after a reboot rerun `pool-old`, `music-bind`, `music-rsync-start`.
+5. `place-*` steps (app data, ownership, layouts below), `pg-restore`, `immich-paths`,
+   `notesnook-mongo`, then `start-apps`.
+6. Later, when the copy has finished: `music-cutover` stops all apps and the copy, runs
+   `rsync --delete-after` as a final mirror, verifies with a dry run (aborts on differences),
+   unmounts both binds, and starts everything including the library writers.
+
+Layouts the script enforces:
+
+| Data | Result |
+|---|---|
+| Navidrome | `/srv/apps/navidrome/data/navidrome.db`, owner `navidrome`; cache dir empty (regenerates) |
+| qBittorrent | `/srv/apps/qbittorrent/qBittorrent/config/categories.json`, `.../data/BT_backup/`, owner media; no `qBittorrent.conf` (sops template) |
+| Notesnook Garage | `/tank/apps/notesnook/garage/{meta,data}` (staging must have `meta/` and `data/`), root |
+| Notesnook identity | `/tank/apps/notesnook/identity/{keystore,dataprotection}`, plus a tar copy in `/tank/backups/notesnook/` |
+| Immich | `thumbs` and `encoded-video` (with `.immich` markers) in `/srv/apps/immich-cache`, library chowned to `immich`, mode 0700 |
+| PostgreSQL | databases `immich`, `vaultwarden`, `authentik` restored with `pg_restore --no-owner --no-acl --role=<owner>`; extensions created first by the superuser (vchord with CASCADE for `vector`) and filtered out of the restore list; roles and passwords come from the NixOS config and sops, NOT `globals.sql` |
+| Notesnook Mongo | fresh `rs0` (member `notesnook-db:27017`), `mongorestore --drop --nsInclude` for the `notesnook` and `identity` databases; counts are printed (about 703 and 10 documents) |
+
+Open points to verify after start: the Immich path rewrite (spot check prints how many sampled
+originals exist), the vchord extension version against the CNPG one, Notesnook Garage keys
+(bucket and key ids live in `meta/`), and the cellarr download clients showing healthy.
+Boot caveat: while both pools are called `tank` on disk, `boot.zfs.extraPools = [ "tank" ]` is
+ambiguous after a reboot. Either unplug the old disk, or run `CONFIRM=1 ... --step
+rename-old-pool` once (a read-write import and export that only rewrites labels).

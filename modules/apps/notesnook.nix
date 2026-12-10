@@ -116,6 +116,8 @@ in
     "/tank/apps/notesnook/garage/meta"
     "/tank/apps/notesnook/garage/data"
     "/tank/apps/notesnook/identity"
+    "/tank/apps/notesnook/identity/keystore"
+    "/tank/apps/notesnook/identity/dataprotection"
   ] (_: {
     d = {
       user = "root";
@@ -146,7 +148,13 @@ in
     notesnook-identity = common // {
       image = "docker.io/streetwriters/identity@sha256:e7f6cd9c23678722573617912412a968a66e7b6c8999f45834f15f66be66f6f1";
       environmentFiles = [ (secret "notesnook-identity.env") ];
-      volumes = [ "/tank/apps/notesnook/identity:/keys" ];
+      # The source pod mounted the keys PVC with two subPaths: keystore -> /app/keystore (token
+      # signing keys) and dataprotection -> /app/.aspnet/DataProtection-Keys (cookie/data
+      # protection keys). Losing either logs everyone out; keep both on tank.
+      volumes = [
+        "/tank/apps/notesnook/identity/keystore:/app/keystore"
+        "/tank/apps/notesnook/identity/dataprotection:/app/.aspnet/DataProtection-Keys"
+      ];
       ports = [ "127.0.0.1:8264:8264" ];
       dependsOn = [ "notesnook-db" ];
     };

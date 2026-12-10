@@ -1,0 +1,808 @@
+#!/usr/bin/env bash
+# End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
+#
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup]
+#                              [--report PATH] [--no-color] [-h]
+#
+# One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
+# exit status 1 if any FAIL, and a markdown report in /root/smoke-test-<date>.md.
+#
+# Secrets are read from /run/secrets (sops-nix rendered, see secrets/README.md). They are
+# only passed to curl through its stdin config (never argv), never echoed, and every output
+# line is scrubbed of any secret value this script loaded. Public IPs are masked.
+#
+# Where a check cannot be made concrete from the repo it is a WARN with a TODO. Hostnames,
+# ports, unit and namespace names come from modules/ (file named in each section header).
+# Optional env overrides: SMOKE_DOMAIN, SMOKE_NS, SMOKE_NS_ADDR, SMOKE_WEBDAV_USER,
+# SMOKE_WEBDAV_PASS_FILE.
+#
+# Read-only except: --vpn-killswitch (takes the VPN link down for about a minute). Normal
+# runs only send GET/PROPFIND/ping requests, plus a POST of the cellarr download-client test
+# and Immich metadata search (both read-only in effect). Requests are few on purpose: they
+# come from 127.0.0.1, which CrowdSec does not whitelist (see docs/testing.md).
+set -uo pipefail
+export LC_ALL=C
+
+# ----------------------------------------------------------------------------- config
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_DIR=$(dirname "$SCRIPT_DIR")
+DOMAIN=${SMOKE_DOMAIN:-sandstorm.chat}                 # modules/apps/default.nix
+NS=${SMOKE_NS:-airvpn}                                 # modules/apps/music/vpn.nix
+NS_ADDR=${SMOKE_NS_ADDR:-192.168.15.1}                 # VPN-Confinement default namespaceAddress
+SOPS_KEY=/var/lib/sops-nix/key.txt                     # modules/base/secrets.nix
+LUKS_DEV=/dev/disk/by-partlabel/disk-nvme-luks         # hosts/*/disko.nix
+ARC_MAX=8589934592                                     # modules/base/zfs.nix (8 GiB)
+LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking.nix
+FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
+# Loopback-only app ports (must NOT listen on a wildcard address)
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019"
+# Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
+STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
+AUTH_HOSTS="lidarr navidrome qui octo"                 # protectedSite users (forward auth)
+# Containers (podman-<name>.service); optional custom ones in custom-containers.nix are off.
+CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
+NATIVE_UNITS="postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
+
+DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1
+while (( $# )); do
+  case $1 in
+    --vpn-killswitch) DO_KILLSWITCH=1 ;;
+    --only) ONLY=${2:-}; shift ;;
+    --report) REPORT=${2:-}; shift ;;
+    --no-color) COLOR=0 ;;
+    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[[ -t 1 ]] || COLOR=0
+(( EUID == 0 )) || { echo "run as root (sudo $0)" >&2; exit 2; }
+set +x
+
+# --------------------------------------------------- tools: re-exec under nix shell if needed
+if [[ -z ${SMOKE_BOOTSTRAPPED:-} ]] && command -v nix >/dev/null 2>&1; then
+  missing=()
+  command -v jq      >/dev/null 2>&1 || missing+=(nixpkgs#jq)
+  command -v zstd    >/dev/null 2>&1 || missing+=(nixpkgs#zstd)
+  command -v openssl >/dev/null 2>&1 || missing+=(nixpkgs#openssl)
+  command -v wg      >/dev/null 2>&1 || missing+=(nixpkgs#wireguard-tools)
+  if (( ${#missing[@]} )); then
+    echo "missing tools, re-running under: nix shell ${missing[*]}"
+    SMOKE_BOOTSTRAPPED=1 exec nix shell "${missing[@]}" --command bash "$0" "$@"
+  fi
+fi
+command -v jq >/dev/null 2>&1 || { echo "jq is required (install it or have nix available)" >&2; exit 2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+TMP=$(mktemp -d /run/smoke-test.XXXXXX 2>/dev/null || mktemp -d); chmod 700 "$TMP"
+KS_ACTIVE=""; KS_WG=""; KS_ROUTES=""
+cleanup() {
+  if [[ -n $KS_ACTIVE ]]; then   # never leave the VPN link down
+    ip -n "$NS" link set "$KS_WG" up 2>/dev/null
+    while read -r r; do [[ -n $r ]] && ip -n "$NS" route replace $r 2>/dev/null; done <<<"$KS_ROUTES"
+  fi
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+# ----------------------------------------------------------------------------- output
+NPASS=0; NFAIL=0; NWARN=0; NSKIP=0
+R_ST=(); R_NAME=(); R_DET=(); R_SEC=()
+SEEN=()            # secret values loaded, scrubbed from all output
+CUR_SEC=""
+c() { (( COLOR )) && printf '\033[%sm' "$1"; }
+scrub() {
+  local s=$1 v
+  for v in "${SEEN[@]}"; do [[ -n $v ]] && s=${s//"$v"/***}; done
+  printf '%s' "$s"
+}
+emit() {  # emit STATUS NAME DETAIL
+  local st=$1 name=$2 det; det=$(scrub "${3:-}"); det=${det//$'\n'/ }
+  case $st in PASS) ((NPASS++)); col=32;; FAIL) ((NFAIL++)); col=31;; WARN) ((NWARN++)); col=33;; *) ((NSKIP++)); col=36;; esac
+  R_ST+=("$st"); R_NAME+=("$name"); R_DET+=("$det"); R_SEC+=("$CUR_SEC")
+  c "$col"; printf '%-4s' "$st"; c 0; printf ' %-26s %s\n' "$name" "$det"
+}
+pass() { emit PASS "$@"; }; fail() { emit FAIL "$@"; }; warn() { emit WARN "$@"; }; skip() { emit SKIP "$@"; }
+hdr() { CUR_SEC=$1; printf '\n'; c 1; printf '== %s ==\n' "$1"; c 0; }
+want() { [[ -z $ONLY ]] || [[ ,$ONLY, == *,$1,* ]]; }
+
+mask_ip() { sed -E 's/^([0-9]+)\.[0-9]+\.[0-9]+\.[0-9]+$/\1.x.x.x/' <<<"$1"; }
+sd() { systemctl show -p "$2" --value "$1" 2>/dev/null; }          # sd UNIT PROPERTY
+epoch() { date -d "$1" +%s 2>/dev/null; }
+now=$(date +%s)
+human_age() { local s=$1; if (( s < 120 )); then echo "${s}s"; elif (( s < 7200 )); then echo "$((s/60))m"; elif (( s < 172800 )); then echo "$((s/3600))h"; else echo "$((s/86400))d"; fi; }
+
+# secrets: getsec VAR group KEY   (value goes into $VAR only, never printed)
+getsec() {
+  local var=$1 g=$2 k=$3 f=/run/secrets/$2/$3 v=""
+  if [[ -r $f ]]; then v=$(<"$f")
+  elif have sops && [[ -r $SOPS_KEY && -r $REPO_DIR/secrets/secrets.yaml ]]; then
+    v=$(SOPS_AGE_KEY_FILE=$SOPS_KEY sops -d --extract "[\"$g\"][\"$k\"]" "$REPO_DIR/secrets/secrets.yaml" 2>/dev/null)
+  fi
+  printf -v "$var" '%s' "$v"
+  (( ${#v} >= 6 )) && SEEN+=("$v")
+  [[ -n $v ]]
+}
+cq() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; printf '%s' "$s"; }   # curl-config quoting
+
+# hc OUTFILE URL [CURL-CONFIG-LINES] [curl args...]  -> prints HTTP code (000 on failure).
+# URL and secret-bearing config lines go through stdin (-K -), never argv.
+hc() {
+  local out=$1 url=$2 extra=${3:-}
+  if (( $# >= 3 )); then shift 3; else shift $#; fi
+  printf 'url = "%s"\n%s\n' "$url" "$extra" | curl -sS -K - -o "$out" -w '%{http_code}' \
+    --max-time "${HC_TIMEOUT:-20}" "$@" 2>"$TMP/curl.err" || true
+}
+B=$TMP/body
+hdrs() { tr -d '\r' <"$TMP/h" 2>/dev/null; }
+loc() { hdrs | awk 'tolower($1)=="location:"{print $2; exit}'; }
+
+# container helpers
+cip() { podman inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$v.IPAddress}} {{end}}' "$1" 2>/dev/null | awk '{print $1}'; }
+cstate() { podman inspect -f '{{.State.Status}} {{.RestartCount}}' "$1" 2>/dev/null; }
+
+# postgres helper (peer auth as postgres)
+PSQL=""
+find_psql() {
+  have psql && { PSQL=$(command -v psql); return; }
+  local pid exe; pid=$(sd postgresql MainPID)
+  [[ -n $pid && $pid != 0 ]] && exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null) && [[ -x $(dirname "$exe")/psql ]] && PSQL=$(dirname "$exe")/psql
+}
+pq() { runuser -u postgres -- "$PSQL" -X -d "$1" -tAc "$2" 2>/dev/null; }   # pq DB SQL
+
+# timer helper: timer_check NAME UNIT MAX_AGE_SECONDS
+timer_check() {
+  local name=$1 unit=$2 max=$3 en act res last age
+  en=$(systemctl is-enabled "$unit.timer" 2>/dev/null); act=$(systemctl is-active "$unit.timer" 2>/dev/null)
+  if [[ $act != active ]]; then fail "$name" "$unit.timer is ${act:-missing} (enabled: ${en:-no})"; return; fi
+  res=$(sd "$unit.service" Result)
+  last=$(sd "$unit.service" ExecMainExitTimestamp)
+  [[ -z $last ]] && last=$(sd "$unit.service" InactiveEnterTimestamp)
+  if [[ $res != success && $res != exec-condition && -n $res ]]; then fail "$name" "last run result: $res"; return; fi
+  if [[ -z $last ]]; then warn "$name" "timer active but service never ran yet (next: $(sd "$unit.timer" NextElapseUSecRealtime))"; return; fi
+  age=$(( now - $(epoch "$last" || echo "$now") ))
+  if (( age > max )); then warn "$name" "last run $(human_age $age) ago (expected within $(human_age $max))"
+  else pass "$name" "timer active, last run $(human_age $age) ago, result ${res:-success}"; fi
+}
+
+# newest snapshot age of a dataset (seconds), empty if none
+snap_age() {
+  local t; t=$(zfs list -H -p -t snapshot -d 1 -o creation -s creation "$1" 2>/dev/null | tail -1)
+  [[ -n $t ]] && echo $(( now - t ))
+}
+
+# ============================================================================ SYSTEM
+sec_system() {
+  hdr "System (modules/base)"
+  local st; st=$(systemctl is-system-running 2>/dev/null)
+  case $st in
+    running) pass sys.boot "system running, up $(uptime -p | sed 's/^up //')" ;;
+    degraded) warn sys.boot "state degraded (see sys.failed)" ;;
+    *) warn sys.boot "state ${st:-unknown}" ;;
+  esac
+  local failed; failed=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ')
+  [[ -z $failed ]] && pass sys.failed "no failed units" || fail sys.failed "$failed"
+
+  if [[ $(readlink -f /run/booted-system/kernel) != "$(readlink -f /run/current-system/kernel)" ]]; then
+    warn sys.reboot "kernel changed since boot: reboot pending (needs TPM unlock to work, see sys.luks)"
+  else pass sys.reboot "running kernel matches current system ($(nixos-version 2>/dev/null | cut -d' ' -f1))"; fi
+
+  # sops-nix
+  if [[ -r $SOPS_KEY ]] && [[ $(stat -c %a "$SOPS_KEY") == 400 || $(stat -c %a "$SOPS_KEY") == 600 ]]; then
+    n=$(find /run/secrets -type f 2>/dev/null | wc -l); r=$(find /run/secrets/rendered -type f -size +0 2>/dev/null | wc -l)
+    (( n > 0 && r > 0 )) && pass sys.sops "host age key present (mode $(stat -c %a "$SOPS_KEY")), $n secret files, $r rendered templates" \
+                         || fail sys.sops "/run/secrets empty ($n files, $r rendered): sops-install-secrets failed?"
+  else fail sys.sops "$SOPS_KEY missing or unreadable"; fi
+
+  # ---- ZFS
+  have zpool || { fail zfs.tools "zpool not found"; return; }
+  local p h
+  for p in rpool tank; do
+    h=$(zpool list -H -o health "$p" 2>/dev/null)
+    if [[ $h == ONLINE ]]; then
+      local out; out=$(zpool status "$p" | awk '/^config:/{c=1;next} /^errors:/{c=0;e=$0} c&&NF==5&&$1!="NAME"&&($3!=0||$4!=0||$5!=0){b=b" "$1} END{print (b?"bad:" b:"") "|" e}')
+      if [[ ${out%%|*} == "" && $out == *"No known data errors"* ]]; then pass "zfs.$p" "ONLINE, no read/write/checksum errors, no known data errors"
+      else fail "zfs.$p" "ONLINE but errors: ${out}"; fi
+    else fail "zfs.$p" "health: ${h:-pool missing/not imported}"; fi
+  done
+  zpool status -x 2>/dev/null | grep -q 'all pools are healthy' && pass zfs.status-x "zpool status -x: all pools healthy" || fail zfs.status-x "$(zpool status -x 2>&1 | head -3 | paste -sd' ')"
+
+  if zpool list tank >/dev/null 2>&1; then
+    local ts; ts=$(zpool status tank)
+    local mem bad
+    mem=$(awk '/^config:/{c=1} c&&$1=="cache"&&NF==1{exit} c&&NF==5&&$1!="NAME"&&$1!~/^(tank|mirror|raidz|logs|spares)/{n++; if($2!="ONLINE")b++} END{print n+0, b+0}' <<<"$ts")
+    read -r nmem bad <<<"$mem"
+    if grep -q 'mirror-' <<<"$ts"; then
+      (( bad == 0 && nmem >= 2 )) && pass zfs.mirror "tank mirror with $nmem ONLINE members" || fail zfs.mirror "mirror members=$nmem not-online=$bad"
+    else warn zfs.mirror "tank is a single disk (docs/install.md: attach the second disk with zpool attach later)"; fi
+    local cache; cache=$(awk '/^\tcache|^[ \t]+cache[ \t]*$/{c=1;next} c&&NF==5&&$1!="NAME"{print $1":"$2}' <<<"$ts")
+    [[ -n $cache && $cache != *:ONLINE* ]] && fail zfs.l2arc "cache device not ONLINE: $cache"
+    [[ -n $cache && $cache == *:ONLINE* ]] && pass zfs.l2arc "L2ARC cache present ($(zpool iostat -v tank 2>/dev/null | awk '/^cache/{getline; print $2" allocated of "$1}' | head -1))" \
+      || { [[ -z $cache ]] && fail zfs.l2arc "no cache vdev on tank (zfs-l2arc-tank.service: $(systemctl is-active zfs-l2arc-tank 2>/dev/null))"; }
+    [[ $(zfs get -H -o value keystatus tank 2>/dev/null) == available ]] && pass zfs.tank-key "tank key loaded" || fail zfs.tank-key "tank keystatus not available (zfs-load-key-tank / /etc/zfs/keys/tank.key)"
+    local sc; sc=$(grep -E '^\s+scan:' <<<"$ts" | head -1 | sed 's/^ *scan: *//')
+    if grep -qE 'with [1-9][0-9]* errors' <<<"$sc"; then fail zfs.scrub "last scrub reported errors: $sc"
+    elif grep -q 'scrub in progress' <<<"$sc"; then pass zfs.scrub "scrub in progress"
+    else pass zfs.scrub "${sc:-no scan info} (monthly autoScrub timer: $(systemctl is-enabled zfs-scrub.timer 2>/dev/null || echo 'not found'))"; fi
+  fi
+
+  # ARC cap
+  local amax asz
+  amax=$(<"/sys/module/zfs/parameters/zfs_arc_max"); read -r asz < <(awk '$1=="size"{print $3}' /proc/spl/kstat/zfs/arcstats)
+  [[ $amax == "$ARC_MAX" ]] && pass zfs.arc-cap "zfs_arc_max = 8 GiB" || fail zfs.arc-cap "zfs_arc_max=$amax (expected $ARC_MAX)"
+  (( asz > ARC_MAX * 105 / 100 )) && warn zfs.arc-size "ARC is $((asz>>20)) MiB, above the cap" || pass zfs.arc-size "ARC currently $((asz>>20)) MiB"
+
+  # datasets
+  local missing="" d
+  for d in tank/replicas tank/replicas/rpool/apps tank/replicas/rpool/postgres tank/media tank/backups/postgres tank/apps; do
+    zfs list -H "$d" >/dev/null 2>&1 || missing+=" $d"
+  done
+  [[ -z $missing ]] && pass zfs.datasets "tank/replicas(+rpool/apps,postgres), media, backups/postgres, apps present" || fail zfs.datasets "missing:$missing (docs/install.md section 5)"
+  missing=""
+  for d in $(zfs list -H -o name -r rpool/apps 2>/dev/null | sed -n 's#^rpool/apps/##p') ; do
+    zfs list -H "tank/replicas/rpool/apps/$d" >/dev/null 2>&1 || missing+=" $d"
+  done
+  [[ -z $missing ]] && pass zfs.replica-children "every rpool/apps/* child has a replica" || fail zfs.replica-children "no replica for:$missing"
+  local um; um=$(zfs list -H -o name,mounted,canmount,mountpoint -t filesystem 2>/dev/null | awk '$3=="on"&&$2=="no"&&$4 ~ /^\//{print $1}' | paste -sd' ')
+  [[ -z $um ]] && pass zfs.mounted "all mountable datasets mounted" || fail zfs.mounted "not mounted: $um"
+  for d in rpool/postgres rpool/apps/vaultwarden; do
+    a=$(snap_age "$d"); [[ -z $a ]] && fail "zfs.snap.$d" "no snapshots (sanoid)" || { (( a > 7200 )) && warn "zfs.snap.$d" "newest snapshot $(human_age $a) old" || pass "zfs.snap.$d" "newest snapshot $(human_age $a) old"; }
+  done
+  for d in tank/replicas/rpool/postgres tank/replicas/rpool/apps/vaultwarden; do
+    a=$(snap_age "$d"); [[ -z $a ]] && fail "zfs.replica.$d" "no replicated snapshots (syncoid)" || { (( a > 10800 )) && warn "zfs.replica.$d" "newest replicated snapshot $(human_age $a) old" || pass "zfs.replica.$d" "newest replicated snapshot $(human_age $a) old"; }
+  done
+  a=$(snap_age tank/media); [[ -z $a ]] && warn zfs.snap.tank/media "no snapshots yet (daily template)" || { (( a > 100800 )) && warn zfs.snap.tank/media "newest snapshot $(human_age $a) old" || pass zfs.snap.tank/media "newest snapshot $(human_age $a) old"; }
+
+  # sanoid / syncoid
+  timer_check zfs.sanoid sanoid 7200
+  local t any=0
+  for t in $(systemctl list-unit-files 'syncoid-*.timer' --no-legend 2>/dev/null | awk '{print $1}'); do
+    any=1; timer_check "zfs.${t%.timer}" "${t%.timer}" 7200
+  done
+  (( any )) || fail zfs.syncoid "no syncoid-*.timer units found"
+
+  # disk usage (plan section 5: alert 80, prune 85, freeze 90)
+  local line name cap
+  while read -r name cap; do
+    cap=${cap%\%}
+    if (( cap >= 85 )); then fail "disk.$name" "${cap}% used (>= 85%)"; elif (( cap >= 80 )); then warn "disk.$name" "${cap}% used (>= 80%)"; else pass "disk.$name" "${cap}% used"; fi
+  done < <(zpool list -H -o name,cap 2>/dev/null)
+  cap=$(df -P /boot | awk 'NR==2{print $5}' | tr -d %); (( cap < 80 )) && pass disk.esp "/boot ${cap}% used" || warn disk.esp "/boot ${cap}% used"
+
+  # Postgres
+  find_psql
+  if [[ $(systemctl is-active postgresql 2>/dev/null) == active ]] && [[ -n $PSQL ]]; then
+    local ver dbs; ver=$(pq postgres 'show server_version'); dbs=$(pq postgres "select string_agg(datname, ',' order by datname) from pg_database where datname in ('immich','vaultwarden','authentik')")
+    [[ $ver == 18* ]] && pass sys.postgres "up, version $ver, databases: $dbs" || warn sys.postgres "version ${ver:-?} (expected 18), databases: $dbs"
+    [[ $dbs == authentik,immich,vaultwarden ]] || fail sys.postgres-dbs "expected authentik,immich,vaultwarden, got: $dbs"
+    [[ $(sd postgresql-passwords Result) == success ]] && pass sys.pg-passwords "postgresql-passwords.service ok" || fail sys.pg-passwords "postgresql-passwords.service: $(systemctl is-active postgresql-passwords)"
+  else fail sys.postgres "postgresql not active or psql not found"; fi
+
+  # LUKS / TPM2
+  if [[ -e $LUKS_DEV ]]; then
+    if systemd-cryptenroll "$LUKS_DEV" 2>/dev/null | grep -qw tpm2; then pass sys.luks "TPM2 token enrolled on the LUKS volume (+ $(systemd-cryptenroll "$LUKS_DEV" 2>/dev/null | grep -cw password) passphrase slot)"
+    else fail sys.luks "no tpm2 keyslot: every reboot needs the SSH passphrase unlock on port 2222 (docs/install.md section 3)"; fi
+  else fail sys.luks "$LUKS_DEV not found"; fi
+  [[ -e /dev/tpmrm0 ]] && pass sys.tpm "/dev/tpmrm0 present" || fail sys.tpm "no /dev/tpmrm0"
+
+  # time, ssh, tailscale, smart
+  [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == yes ]] && pass sys.time "NTP synchronized ($(timedatectl show -p Timezone --value))" || fail sys.time "clock not NTP-synchronized (snapshots/prune and ACME depend on it)"
+  local s; s=$(sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) ' | paste -sd' ')
+  [[ $s == *"passwordauthentication no"* && $s == *"kbdinteractiveauthentication no"* && $s == *"permitrootlogin no"* ]] && pass sys.ssh "key-only: $s" || fail sys.ssh "sshd not key-only: ${s:-sshd -T failed}"
+  if have tailscale; then
+    s=$(tailscale status --json 2>/dev/null | jq -r .BackendState 2>/dev/null)
+    [[ $s == Running ]] && pass sys.tailscale "Tailscale Running" || warn sys.tailscale "Tailscale state: ${s:-unknown} (owner runs 'tailscale up' once)"
+  else warn sys.tailscale "tailscale CLI not found"; fi
+  [[ $(systemctl is-active smartd 2>/dev/null) == active ]] && pass sys.smartd "smartd active" || fail sys.smartd "smartd not active"
+  local sm=""; local dev
+  while read -r dev _; do
+    [[ -n $dev ]] || continue
+    o=$(smartctl -H "$dev" 2>/dev/null | grep -E 'overall-health|SMART Health Status')
+    [[ $o == *PASSED* || $o == *OK* ]] || sm+=" $dev(${o:-no data})"
+  done < <(smartctl --scan 2>/dev/null)
+  [[ -z $sm ]] && pass sys.smart "SMART overall health OK on all scanned devices" || warn sys.smart "problem or no data:$sm"
+}
+
+# ============================================================================ NETWORK
+http_hosts() {
+  local live="" h
+  if [[ $(curl -s -o "$TMP/caddy.json" -w '%{http_code}' --max-time 5 http://127.0.0.1:2019/config/) == 200 ]]; then
+    live=$(jq -r '[.apps.http.servers[]?.routes[]?.match[]?.host[]?] | unique | .[]' "$TMP/caddy.json" 2>/dev/null)
+  fi
+  { for h in $STATIC_HOSTS; do echo "$h.$DOMAIN"; done; echo "$live"; } | grep -E "\.${DOMAIN//./\\.}\$" | sort -u
+}
+
+sec_network() {
+  hdr "Network and security (modules/base/networking.nix, modules/apps/security.nix, lib.nix)"
+  # firewall
+  local rs; rs=$(nft list ruleset 2>/dev/null)
+  if [[ -n $rs ]] && grep -q 'table inet nixos-fw' <<<"$rs"; then
+    pass net.nft "nftables loaded: $(grep -c '^table' <<<"$rs") tables incl. nixos-fw"
+    grep -q 'policy drop' <<<"$rs" && pass net.nft-policy "input policy drop present" || fail net.nft-policy "no 'policy drop' found in ruleset"
+  else fail net.nft "nftables ruleset empty or no nixos-fw table"; fi
+  local fw glob tcp="" udp="" l
+  fw=$(nft list table inet nixos-fw 2>/dev/null)
+  glob=$(grep -E '(tcp|udp) dport' <<<"$fw" | grep -E 'accept' | grep -vE 'iifname|iif ')
+  while read -r l; do
+    [[ -z $l ]] && continue
+    p=$(sed -E 's/.*(tcp|udp) dport (\{[^}]*\}|[0-9-]+).*/\1 \2/' <<<"$l" | tr -d '{},')
+    case $p in tcp*) tcp+=" ${p#tcp }";; udp*) udp+=" ${p#udp }";; esac
+  done <<<"$glob"
+  if [[ -z $tcp ]]; then warn net.fw-ports "TODO: could not parse global tcp accept rules from 'nft list table inet nixos-fw'"
+  else
+    local extra=""; for p in $tcp; do [[ " $LAN_TCP_EXPECTED " == *" $p "* ]] || extra+=" $p"; done
+    [[ -z $extra ]] && pass net.fw-ports "LAN-open tcp ports =$tcp (expected $LAN_TCP_EXPECTED); udp:${udp:- none}" || fail net.fw-ports "unexpected tcp ports open on all interfaces:$extra"
+  fi
+  # listeners
+  local ss; ss=$(ss -H -tlnp 2>/dev/null | awk '{n=split($4,a,":"); port=a[n]; addr=substr($4,1,length($4)-length(port)-1); proc=$6; sub(/.*users:\(\("/,"",proc); sub(/".*/,"",proc); print addr, port, proc}')
+  local wild="" lan_ok="" bad_loop="" unexpected=""
+  while read -r addr port proc; do
+    [[ -z $port ]] && continue
+    case $addr in 127.*|"[::1]"|::1|10.89.*|192.168.15.*|100.*|"[fd7a"*) ;; *) wild+="$port " ;; esac
+  done <<<"$ss"
+  for p in $LAN_TCP_EXPECTED; do grep -qw "$p" <<<"$wild" || lan_ok+=" $p"; done
+  [[ -z $lan_ok ]] && pass net.listen-expected "ssh/caddy listening on 22, 80, 443" || fail net.listen-expected "not listening:$lan_ok"
+  for p in $(tr ' ' '\n' <<<"$wild" | sort -un); do
+    [[ " $LAN_TCP_EXPECTED $FW_ONLY_TCP " == *" $p "* ]] || unexpected+=" $p($(awk -v p="$p" '$2==p{print $3; exit}' <<<"$ss"))"
+  done
+  [[ -z $unexpected ]] && pass net.listen-extra "non-loopback listeners are only the expected ones (+ firewall-closed: $FW_ONLY_TCP)" || warn net.listen-extra "unexpected non-loopback listeners:$unexpected"
+  for p in $LOOPBACK_PORTS; do
+    if awk -v p="$p" '$2==p && $1 !~ /^(127\.|\[::1\]|::1)/ {f=1} END{exit !f}' <<<"$ss"; then bad_loop+=" $p"; fi
+  done
+  [[ -z $bad_loop ]] && pass net.loopback-only "app ports bound to loopback only" || fail net.loopback-only "bound to a non-loopback address:$bad_loop"
+
+  # CrowdSec
+  local cs=cscli
+  if ! have cscli; then
+    cfg=$(systemctl cat crowdsec 2>/dev/null | grep -oE -- '-c [^ ]+' | head -1 | cut -d' ' -f2)
+    [[ -n $cfg ]] && cs="$(systemctl cat crowdsec | grep -oE '/nix/store/[^ ]*/bin/cscli' | head -1)"
+  fi
+  local csc=(); csc=("$cs")
+  [[ -n ${cfg:-} ]] && csc=("$cs" -c "$cfg")
+  for u in crowdsec crowdsec-firewall-bouncer-key crowdsec-firewall-bouncer; do
+    [[ $(systemctl is-active $u 2>/dev/null) == active ]] && pass "crowdsec.$u" "active" || fail "crowdsec.$u" "$(systemctl is-active $u 2>/dev/null)"
+  done
+  if have "${csc[0]}" || [[ -x ${csc[0]} ]]; then
+    local bj; bj=$("${csc[@]}" bouncers list -o json 2>/dev/null)
+    if jq -e 'any(.[]?; .name=="crowdsec-firewall-bouncer")' >/dev/null 2>&1 <<<"$bj"; then
+      lp=$(jq -r '[.[] | select(.name=="crowdsec-firewall-bouncer")][0].last_pull // ""' <<<"$bj")
+      if [[ -n $lp ]] && a=$(( now - $(epoch "$lp" || echo 0) )) && (( a < 600 )); then pass crowdsec.bouncer "firewall bouncer registered, last pull $(human_age $a) ago"
+      else warn crowdsec.bouncer "registered but last pull '${lp:-never}'"; fi
+    else fail crowdsec.bouncer "crowdsec-firewall-bouncer not registered in the local API"; fi
+    local dj; dj=$("${csc[@]}" decisions list -o json 2>/dev/null)
+    if [[ $? -eq 0 ]]; then
+      n=$(jq 'if .==null then 0 else length end' <<<"$dj" 2>/dev/null)
+      pass crowdsec.decisions "decisions table reachable, $n active decisions"
+      jq -e 'any(.[]?; .decisions[]?.value | test("^(127\\.|::1$|192\\.168\\.|10\\.)"))' >/dev/null 2>&1 <<<"$dj" \
+        && fail crowdsec.self-ban "a local/LAN address is banned (the test traffic from 127.0.0.1?): cscli decisions delete --ip ..." || pass crowdsec.self-ban "no loopback/LAN address banned"
+    else fail crowdsec.decisions "cscli decisions list failed"; fi
+    mj=$("${csc[@]}" machines list -o json 2>/dev/null); [[ $(jq 'length' <<<"$mj" 2>/dev/null || echo 0) -ge 1 ]] && pass crowdsec.machine "local agent machine registered" || warn crowdsec.machine "no machine in LAPI"
+    miss=""; cl=$("${csc[@]}" collections list -o json 2>/dev/null | jq -r '.collections[]?.name' 2>/dev/null)
+    for c in crowdsecurity/linux crowdsecurity/sshd crowdsecurity/caddy crowdsecurity/http-cve crowdsecurity/base-http-scenarios crowdsecurity/whitelist-good-actors; do grep -qx "$c" <<<"$cl" || miss+=" $c"; done
+    [[ -z $miss ]] && pass crowdsec.hub "all 6 collections installed" || warn crowdsec.hub "collections missing or hub offline:$miss"
+  else warn crowdsec.cscli "TODO: cscli not found in PATH; run it from the crowdsec service environment"; fi
+  nft list tables 2>/dev/null | grep -qi crowdsec && pass crowdsec.nft "crowdsec nftables table loaded" || fail crowdsec.nft "no crowdsec nftables table (bouncer not enforcing)"
+  n=$(find /var/log/caddy -name 'access-*.log' -size +0 2>/dev/null | wc -l)
+  (( n > 0 )) && pass crowdsec.logs "$n Caddy access logs feed CrowdSec" || warn crowdsec.logs "no non-empty /var/log/caddy/access-*.log yet (no traffic, or logDir differs)"
+
+  # Caddy
+  [[ $(systemctl is-active caddy 2>/dev/null) == active ]] && pass caddy.unit "caddy active" || fail caddy.unit "caddy $(systemctl is-active caddy)"
+  if [[ -s $TMP/caddy.json ]] || [[ $(curl -s -o "$TMP/caddy.json" -w '%{http_code}' --max-time 5 http://127.0.0.1:2019/config/) == 200 ]]; then
+    rl=$(jq '[.. | objects | select(.handler?=="rate_limit")] | length' "$TMP/caddy.json" 2>/dev/null)
+    exp=$(grep -c . <<<"$(for h in $STATIC_HOSTS; do echo $h; done)")
+    if [[ ${rl:-0} -ge $exp ]]; then pass caddy.ratelimit "rate_limit handler configured on $rl routes (expected >= $exp vhosts)"
+    elif [[ ${rl:-0} -gt 0 ]]; then warn caddy.ratelimit "rate_limit on only $rl routes (expected >= $exp)"
+    else fail caddy.ratelimit "no rate_limit handler in the live config (plugin/directive order, see docs/testing.md)"; fi
+  else warn caddy.ratelimit "TODO: Caddy admin API (127.0.0.1:2019) not reachable; cannot read the live config"; fi
+
+  # public hostnames
+  local h code vr
+  for h in $(http_hosts); do
+    out=$(curl -sS -o /dev/null --max-time 15 --resolve "$h:443:127.0.0.1" -w '%{http_code} %{ssl_verify_result}' "https://$h/" 2>"$TMP/curl.err"); code=${out%% *}; vr=${out##* }
+    if [[ $code == 000 ]]; then fail "https.$h" "no TLS answer ($(head -c 100 "$TMP/curl.err" | tr '\n' ' '))"
+    elif [[ $vr != 0 ]]; then fail "https.$h" "certificate invalid (verify result $vr), HTTP $code"
+    elif (( code >= 500 )); then fail "https.$h" "valid cert but HTTP $code (backend down?)"
+    else
+      extra=""
+      if have openssl; then
+        cert=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$h" 2>/dev/null | openssl x509 -noout -issuer -enddate -checkend $((14*86400)) 2>/dev/null)
+        grep -q 'will expire' <<<"$cert" && extra=" CERT EXPIRES WITHIN 14 DAYS"
+        grep -qiE 'staging|fake|caddy local' <<<"$cert" && extra+=" (non-production issuer)"
+      fi
+      [[ -z $extra ]] && pass "https.$h" "valid cert, HTTP $code" || warn "https.$h" "valid cert, HTTP $code,$extra"
+    fi
+  done
+  code=$(curl -s -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 10 -H "Host: immich.$DOMAIN" http://127.0.0.1/ )
+  [[ $code == 308 || $code == 301 || $code == 302 ]] && [[ $(loc) == https://* ]] && pass https.redirect "HTTP :80 redirects to HTTPS ($code)" || warn https.redirect "port 80 answered $code (expected redirect to https)"
+
+  # forward auth
+  for h in $AUTH_HOSTS; do
+    host=$h.$DOMAIN
+    code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/" 2>/dev/null); l=$(loc)
+    if [[ $code =~ ^30[1237]$ && ( $l == *authentik* || $l == *outpost.goauthentik.io* ) ]]; then pass "auth.$h" "unauthenticated / -> $code to Authentik"
+    elif [[ $code == 401 ]]; then pass "auth.$h" "unauthenticated / -> 401 (forward auth blocks)"
+    else fail "auth.$h" "unauthenticated GET / returned $code (location: ${l:-none}); forward auth is NOT protecting this host"; fi
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" -H 'X-Authentik-Username: admin' -H 'Remote-User: admin' "https://$host/" 2>/dev/null)
+    [[ $code =~ ^(30[1237]|401)$ ]] && pass "auth.$h.spoof" "forged identity headers do not bypass forward auth ($code)" || fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code (header trust problem)"
+    code=$(curl -sS -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/outpost.goauthentik.io/ping" 2>/dev/null)
+    [[ $code == 204 || $code == 200 ]] && pass "auth.$h.outpost" "/outpost.goauthentik.io reachable unauthenticated ($code)" || warn "auth.$h.outpost" "outpost endpoint returned $code"
+  done
+  # Subsonic bypass (navidrome: /rest, /share; octo: /rest)
+  for h in navidrome octo; do
+    host=$h.$DOMAIN
+    code=$(curl -sS -o "$B" -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/rest/ping.view?v=1.16.1&c=smoke&f=json" 2>/dev/null)
+    if [[ $code == 200 ]] && jq -e '."subsonic-response"' "$B" >/dev/null 2>&1; then pass "subsonic.$h.bypass" "/rest bypasses forward auth (Subsonic JSON, status $(jq -r '."subsonic-response".status' "$B"))"
+    else fail "subsonic.$h.bypass" "/rest/ping got HTTP $code (location ${l:-$(loc)}); Subsonic clients would be redirected to login"; fi
+    code=$(curl -sS -o "$B" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" -H 'X-Authentik-Username: admin' "https://$host/rest/getUser.view?username=admin&v=1.16.1&c=smoke&f=json" 2>/dev/null)
+    if [[ $(jq -r '."subsonic-response".status // "x"' "$B" 2>/dev/null) == failed ]]; then pass "subsonic.$h.spoof" "identity header stripped on the bypass path (request rejected)"
+    else fail "subsonic.$h.spoof" "forged X-Authentik-Username on /rest was accepted or unexpected reply (HTTP $code)"; fi
+  done
+  code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "navidrome.$DOMAIN:443:127.0.0.1" "https://navidrome.$DOMAIN/share/doesnotexist" 2>/dev/null)
+  [[ $code =~ ^30[1237]$ && $(loc) == *authentik* ]] && fail subsonic.share "/share redirected to Authentik: public shares are blocked" || pass subsonic.share "/share bypasses forward auth (HTTP $code)"
+}
+
+# ============================================================================ APPS
+sec_apps() {
+  hdr "Apps (modules/apps)"
+  local u c st
+  for u in $NATIVE_UNITS; do
+    s=$(systemctl is-active "$u" 2>/dev/null); [[ $s == active ]] && pass "unit.$u" active || fail "unit.$u" "${s:-not found}"
+  done
+  for c in $CONTAINERS; do
+    s=$(systemctl is-active "podman-$c" 2>/dev/null); read -r st rc <<<"$(cstate "$c")"
+    if [[ $s == active && $st == running ]]; then (( ${rc:-0} > 5 )) && warn "ctr.$c" "running but restarted $rc times" || pass "ctr.$c" "running (restarts: ${rc:-0})"
+    else fail "ctr.$c" "unit $s, container ${st:-missing}"; fi
+  done
+
+  # ---- Immich (immich.nix)
+  local IM=http://127.0.0.1:2283 code key id
+  code=$(hc "$B" "$IM/api/server/ping"); [[ $code == 200 && $(jq -r .res "$B" 2>/dev/null) == pong ]] && pass immich.ping "API ping ok" || fail immich.ping "HTTP $code"
+  code=$(hc "$B" "$IM/api/server/version"); [[ $code == 200 ]] && pass immich.version "server version $(jq -r '[.major,.minor,.patch]|join(".")' "$B")" || fail immich.version "HTTP $code"
+  find_psql
+  local mloc=/tank/apps/immich/library n="" cnt bad
+  if getsec key immich-api IMMICH_API_KEY; then
+    code=$(hc "$B" "$IM/api/server/statistics" "header = \"x-api-key: $(cq "$key")\"")
+    if [[ $code == 200 ]]; then n=$(jq -r '(.photos + .videos)' "$B"); (( n > 0 )) && pass immich.assets "$n assets (photos+videos) via API" || fail immich.assets "API reports 0 assets"
+    else fail immich.assets "statistics HTTP $code (API key rejected? admin key needed)"; fi
+    code=$(hc "$B" "$IM/api/search/metadata" "header = \"x-api-key: $(cq "$key")\"
+header = \"content-type: application/json\"
+data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
+    id=$(jq -r '.assets.items[0].id // empty' "$B" 2>/dev/null)
+    if [[ -n $id ]]; then
+      code=$(hc "$B" "$IM/api/assets/$id/original" "header = \"x-api-key: $(cq "$key")\"" -r 0-4095); sz=$(stat -c %s "$B" 2>/dev/null)
+      [[ $code == 200 || $code == 206 ]] && (( ${sz:-0} > 0 )) && pass immich.original "sample original readable through the API ($sz bytes fetched)" || fail immich.original "original fetch HTTP $code, ${sz:-0} bytes (originalPath vs mediaLocation mismatch?)"
+      code=$(hc "$B" "$IM/api/assets/$id/thumbnail?size=thumbnail" "header = \"x-api-key: $(cq "$key")\""); sz=$(stat -c %s "$B" 2>/dev/null)
+      [[ $code == 200 ]] && (( ${sz:-0} > 0 )) && pass immich.thumb-api "thumbnail served ($sz bytes)" || warn immich.thumb-api "thumbnail HTTP $code (may be generating)"
+    else warn immich.original "no IMAGE asset returned by search (HTTP $code)"; fi
+  else
+    warn immich.api "TODO: no immich-api/IMMICH_API_KEY in /run/secrets (secrets/README.md: exported, no consumer declared). Falling back to the database"
+  fi
+  if [[ -n $PSQL ]]; then
+    cnt=$(pq immich 'select count(*) from asset where "deletedAt" is null')
+    [[ $cnt =~ ^[0-9]+$ ]] && (( cnt > 0 )) && pass immich.db-assets "$cnt live assets in the database" || fail immich.db-assets "asset count: ${cnt:-query failed}"
+    bad=$(pq immich "select count(*) from asset where \"deletedAt\" is null and \"originalPath\" not like '$mloc/%'")
+    [[ $bad == 0 ]] && pass immich.paths "all originalPath values are under $mloc" || fail immich.paths "$bad assets have originalPath outside $mloc (old container mount path? needs a symlink or path rewrite)"
+    f=$(pq immich "select \"originalPath\" from asset where \"deletedAt\" is null and type='IMAGE' order by random() limit 1")
+    [[ -n $f && -r $f && -s $f ]] && pass immich.original-fs "random sample original exists and is non-empty on disk" || fail immich.original-fs "sample original missing/unreadable on disk (path hidden)"
+    ex=$(pq immich "select extname from pg_extension where extname in ('vchord','vector') order by 1" | paste -sd,)
+    [[ $ex == *vchord* ]] && pass immich.extensions "extensions: $ex" || warn immich.extensions "vectorchord not installed in the immich database (extensions: ${ex:-none})"
+  fi
+  local pid; pid=$(sd immich-server MainPID)
+  if [[ -n $pid && $pid != 0 ]]; then
+    [[ -e /proc/$pid/root$mloc/thumbs/.immich && -e /proc/$pid/root$mloc/encoded-video/.immich ]] && pass immich.markers ".immich markers present in thumbs/ and encoded-video/ (bind mounts)" || fail immich.markers ".immich marker missing under thumbs/ or encoded-video/ in immich-server's namespace (docs/storage.md)"
+    nth=$(find /srv/apps/immich-cache/thumbs -type f ! -name .immich 2>/dev/null | head -50 | wc -l)
+    (( nth > 0 )) && pass immich.thumbs "thumbs path has files on the NVMe cache dataset" || warn immich.thumbs "no thumbnail files in /srv/apps/immich-cache/thumbs (regenerate from admin jobs?)"
+  fi
+  [[ -n $(find "$mloc/library" "$mloc/upload" -type f -print -quit 2>/dev/null) ]] && pass immich.originals-dir "originals present under library/ or upload/" || fail immich.originals-dir "no files under $mloc/{library,upload}"
+
+  # ---- Vaultwarden (vaultwarden.nix)
+  local VW=http://127.0.0.1:8222
+  code=$(hc "$B" "$VW/alive"); [[ $code == 200 ]] && pass vw.alive "/alive 200" || fail vw.alive "HTTP $code"
+  code=$(hc "$B" "$VW/api/config"); [[ $code == 200 ]] && pass vw.version "version $(jq -r .version "$B")" || warn vw.version "HTTP $code"
+  if grep -qE '^ADMIN_TOKEN=.+' /run/secrets/rendered/vaultwarden.env 2>/dev/null && ! grep -q '^DISABLE_ADMIN_TOKEN' /run/secrets/rendered/vaultwarden.env 2>/dev/null; then
+    code=$(hc "$B" "$VW/admin/users" "" -H 'Accept: text/html'); [[ $code =~ ^(401|403|30[1237])$ || $code == 200 && $(grep -ci 'token' "$B") -gt 0 ]] && pass vw.admin "admin panel is token-protected (ADMIN_TOKEN set; unauthenticated /admin/users -> $code)" || fail vw.admin "unauthenticated /admin/users returned $code"
+  else warn vw.admin "no ADMIN_TOKEN in vaultwarden.env: admin panel disabled or open (check DISABLE_ADMIN_TOKEN)"; fi
+  [[ -d /srv/apps/vaultwarden/attachments ]] && pass vw.attachments "attachments dir present ($(find /srv/apps/vaultwarden/attachments -type f | wc -l) files)" || warn vw.attachments "no attachments dir (fine only if the old vault had none)"
+  [[ -s /srv/apps/vaultwarden/rsa_key.pem ]] && pass vw.rsa "rsa_key.pem present" || warn vw.rsa "rsa_key.pem missing: sessions/tokens regenerate (data-map says keep it)"
+  if [[ -n $PSQL ]]; then
+    n=$(pq vaultwarden 'select count(*) from users'); c=$(pq postgres "select count(*) from pg_stat_activity where datname='vaultwarden'")
+    [[ $n =~ ^[0-9]+$ ]] && (( n > 0 )) && pass vw.db "database has $n users, $c live connections" || fail vw.db "users: ${n:-query failed}"
+    (( ${c:-0} > 0 )) || warn vw.db-conn "no open connection from Vaultwarden to Postgres"
+  fi
+  code=$(HC_TIMEOUT=15 hc "$B" "https://authentik.$DOMAIN/application/o/vaultwarden/.well-known/openid-configuration" "" --resolve "authentik.$DOMAIN:443:127.0.0.1"); [[ $code == 200 ]] && pass vw.sso "OIDC discovery for Vaultwarden SSO answers" || warn vw.sso "Authentik OIDC discovery HTTP $code (SSO login would fail; password login unaffected)"
+
+  # ---- Authentik (authentik.nix)
+  local AK=http://127.0.0.1:9000
+  code=$(hc "$B" "$AK/-/health/live/"); [[ $code == 204 || $code == 200 ]] && pass authentik.live "live ($code)" || fail authentik.live "HTTP $code"
+  code=$(hc "$B" "$AK/-/health/ready/"); [[ $code == 204 || $code == 200 ]] && pass authentik.ready "ready ($code)" || fail authentik.ready "HTTP $code (database/migrations?)"
+  code=$(hc "$B" "$AK/outpost.goauthentik.io/ping"); [[ $code == 204 || $code == 200 ]] && pass authentik.outpost "embedded outpost answers ($code)" || fail authentik.outpost "outpost ping HTTP $code (forward auth will fail for lidarr/navidrome/qui/octo)"
+  code=$(hc "$B" "$AK/outpost.goauthentik.io/auth/caddy" "" -H 'X-Forwarded-Uri: /' -H 'X-Forwarded-Host: navidrome.'$DOMAIN -H 'X-Forwarded-Proto: https'); [[ $code =~ ^(30[1237]|401)$ ]] && pass authentik.forward "outpost forward-auth endpoint denies unauthenticated requests ($code)" || warn authentik.forward "forward-auth probe returned $code"
+
+  # ---- Notesnook (notesnook.nix)
+  local nc
+  for pair in "sync:5264:/health" "identity:8264:/health" "sse:7264:/health" "monograph:3000:/api/health"; do
+    IFS=: read -r nm port path <<<"$pair"
+    code=$(hc "$B" "http://127.0.0.1:$port$path")
+    if [[ $code =~ ^2 ]]; then pass "notesnook.$nm" "$path -> $code"
+    elif [[ $code == 404 ]]; then warn "notesnook.$nm" "port $port answers but $path is 404: TODO verify the health path for this image"
+    else fail "notesnook.$nm" "$path -> HTTP $code on 127.0.0.1:$port"; fi
+  done
+  out=$(podman exec notesnook-db mongosh --quiet --eval 'const h=db.hello(); print(h.isWritablePrimary+" "+(h.setName||"noreplset"))' 2>/dev/null)
+  if [[ $out == "true rs0" ]]; then
+    st=$(podman exec notesnook-db mongosh --quiet --eval 'print(rs.status().members.map(m=>m.stateStr).join(","))' 2>/dev/null)
+    [[ $st == PRIMARY ]] && pass notesnook.mongo "replica set rs0, single member PRIMARY" || warn notesnook.mongo "rs0 members: $st"
+  elif [[ -n $out ]]; then fail notesnook.mongo "mongo is not a PRIMARY of rs0 ($out): rs.initiate() never ran (notesnook.nix TODO)"
+  else fail notesnook.mongo "mongosh in notesnook-db failed (container down or no mongosh)"; fi
+  gip=$(podman inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$v.IPAddress}} {{end}}' notesnook-garage 2>/dev/null | awk '{print $1}')
+  if [[ -n $gip ]]; then
+    code=$(hc "$B" "http://$gip:3903/health"); [[ $code == 200 ]] && pass notesnook.garage "garage admin /health 200 ($(head -c 60 "$B" | tr '\n' ' '))" || warn notesnook.garage "garage admin /health HTTP $code (layout not assigned yet? run 'garage status')"
+  else fail notesnook.garage "cannot find the garage container IP"; fi
+  code=$(hc "$B" "http://127.0.0.1:3900/"); [[ $code =~ ^(200|403|404|400)$ ]] && pass notesnook.s3 "Garage S3 API answers on 127.0.0.1:3900 ($code)" || fail notesnook.s3 "S3 API HTTP $code"
+  out=$(podman exec notesnook-garage /garage status 2>&1 | grep -cE 'ID|^[0-9a-f]{16}'); (( out > 0 )) && pass notesnook.garage-layout "garage status lists nodes" || warn notesnook.garage-layout "TODO: could not read 'garage status' (layout assign needed on a fresh install)"
+  ls /tank/apps/notesnook/identity/* >/dev/null 2>&1 && pass notesnook.identity-keys "identity signing keys present" || warn notesnook.identity-keys "no files in /tank/apps/notesnook/identity (re-login for all clients if keys are regenerated)"
+
+  # ---- SFTPGo WebDAV (files.nix)
+  code=$(hc "$B" "http://127.0.0.1:8090/healthz"); [[ $code == 200 ]] && pass sftpgo.health "/healthz ok" || fail sftpgo.health "HTTP $code"
+  code=$(hc "$B" "http://127.0.0.1:8091/" "" -X PROPFIND -H 'Depth: 0' -D "$TMP/h"); [[ $code == 401 ]] && grep -qi 'www-authenticate' "$TMP/h" && pass sftpgo.dav-auth "WebDAV answers and demands authentication" || warn sftpgo.dav-auth "unauthenticated PROPFIND returned $code"
+  local wu="" wp=""
+  [[ -n ${SMOKE_WEBDAV_USER:-} ]] && wu=$SMOKE_WEBDAV_USER && [[ -r ${SMOKE_WEBDAV_PASS_FILE:-} ]] && wp=$(<"$SMOKE_WEBDAV_PASS_FILE")
+  [[ -z $wu ]] && getsec wu files WEBDAV_USER && getsec wp files WEBDAV_PASSWORD
+  [[ -n $wp ]] && SEEN+=("$wp")
+  if [[ -n $wu && -n $wp ]]; then
+    code=$(hc "$B" "https://files.$DOMAIN/dav/" "user = \"$(cq "$wu"):$(cq "$wp")\"" -X PROPFIND -H 'Depth: 1' --resolve "files.$DOMAIN:443:127.0.0.1")
+    [[ $code == 207 ]] && pass sftpgo.propfind "PROPFIND through Caddy /dav as the test user: 207 ($(grep -o '<[a-zA-Z:]*response>' "$B" | wc -l) entries)" || fail sftpgo.propfind "PROPFIND as test user returned $code"
+  else warn sftpgo.propfind "TODO: no WebDAV test user. Create a restricted user in the SFTPGo admin and put it in sops as files/WEBDAV_USER + files/WEBDAV_PASSWORD (declare in files.nix), or set SMOKE_WEBDAV_USER and SMOKE_WEBDAV_PASS_FILE"; fi
+
+  # ---- Navidrome + Octo (navidrome.nix, octo.nix)
+  local nu np salt tok auth ND=http://127.0.0.1:4533
+  if getsec nu octo NAVIDROME_USER && getsec np octo NAVIDROME_PASS; then
+    salt=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n'); tok=$(printf '%s%s' "$np" "$salt" | md5sum | cut -d' ' -f1)
+    q="u=$(printf '%s' "$nu" | jq -sRr @uri)&t=$tok&s=$salt&v=1.16.1&c=smoke&f=json"
+    code=$(hc "$B" "$ND/rest/ping.view?$q"); [[ $(jq -r '."subsonic-response".status' "$B" 2>/dev/null) == ok ]] && pass navidrome.ping "Subsonic ping ok (server $(jq -r '."subsonic-response".serverVersion // .["subsonic-response"].version' "$B"))" || fail navidrome.ping "HTTP $code, status $(jq -r '."subsonic-response".status // "?"' "$B" 2>/dev/null)"
+    code=$(hc "$B" "$ND/rest/getScanStatus.view?$q"); n=$(jq -r '."subsonic-response".scanStatus.count // 0' "$B" 2>/dev/null)
+    (( n > 0 )) && pass navidrome.songs "library has $n media files (scan status count)" || fail navidrome.songs "scan status count = ${n:-0}"
+    code=$(hc "$B" "$ND/rest/getRandomSongs.view?size=1&$q"); sid=$(jq -r '."subsonic-response".randomSongs.song[0].id // empty' "$B" 2>/dev/null)
+    if [[ -n $sid ]]; then
+      code=$(hc "$B" "$ND/rest/stream.view?id=$sid&maxBitRate=64&$q" "" -r 0-8191); sz=$(stat -c %s "$B")
+      [[ $code == 200 || $code == 206 ]] && (( sz > 0 )) && pass navidrome.stream "random song streams ($sz bytes): music folder readable by the service" || fail navidrome.stream "stream HTTP $code, $sz bytes"
+    else warn navidrome.stream "no random song returned"; fi
+    code=$(hc "$B" "http://127.0.0.1:5274/rest/ping.view?$q"); [[ $(jq -r '."subsonic-response".status' "$B" 2>/dev/null) == ok ]] && pass octo.ping "Octo Subsonic ping ok" || fail octo.ping "HTTP $code, status $(jq -r '."subsonic-response".status // "?"' "$B" 2>/dev/null)"
+  else
+    warn navidrome.ping "TODO: octo/NAVIDROME_USER + NAVIDROME_PASS not readable in /run/secrets"
+    code=$(hc "$B" "$ND/rest/ping.view?v=1.16.1&c=smoke&f=json"); [[ $code == 200 ]] && pass navidrome.alive "Navidrome answers unauthenticated ping (status failed expected)" || fail navidrome.alive "HTTP $code"
+    code=$(hc "$B" "http://127.0.0.1:5274/rest/ping.view?v=1.16.1&c=smoke&f=json"); [[ $code == 200 ]] && pass octo.alive "Octo answers on 5274" || fail octo.alive "HTTP $code"
+  fi
+  [[ -n $(find /tank/media/library/music -type f -print -quit 2>/dev/null) ]] && pass navidrome.musicdir "music library has files on disk" || fail navidrome.musicdir "no files in /tank/media/library/music"
+  # octo-sonic, yt-dlp shim, bgutil: containers on the homelab network, no published ports
+  for pair in "octo-sonic:" "octo-yt-dlp-shim:8080:/health" "bgutil-provider:4416:/ping" "lucida-solver:8080:/"; do
+    IFS=: read -r cn port path <<<"$pair"
+    ip=$(cip "$cn")
+    if [[ -z $port ]]; then warn "http.$cn" "TODO: octo-sonic has no known HTTP health endpoint; container state is checked in ctr.$cn"; continue; fi
+    [[ -z $ip ]] && { fail "http.$cn" "no container IP"; continue; }
+    code=$(HC_TIMEOUT=10 hc "$B" "http://$ip:$port$path")
+    if [[ $code =~ ^2 ]]; then pass "http.$cn" "$path -> $code"
+    elif [[ $code != 000 ]]; then warn "http.$cn" "answers (HTTP $code on $path): TODO verify the real health path"
+    else fail "http.$cn" "no answer on port $port"; fi
+  done
+
+  # ---- cellarr (cellarr.nix): Lidarr-compatible API on 127.0.0.1:8686
+  local ck CL=http://127.0.0.1:8686
+  if getsec ck lidarr-api LIDARR_API_KEY; then
+    H="header = \"X-Api-Key: $(cq "$ck")\""
+    code=$(hc "$B" "$CL/api/v1/system/status" "$H"); [[ $code == 200 ]] && pass cellarr.status "system/status ok ($(jq -r '[.appName,.version]|join(" ")' "$B"))" || fail cellarr.status "HTTP $code (API key mismatch?)"
+    code=$(hc "$B" "$CL/api/v1/health" "$H"); e=$(jq '[.[]? | select(.type=="error")] | length' "$B" 2>/dev/null)
+    [[ $code == 200 ]] && { [[ ${e:-0} == 0 ]] && pass cellarr.health "no health errors ($(jq -r '[.[]?.message]|length' "$B") notices)" || fail cellarr.health "$e health errors: $(jq -r '[.[]? | select(.type=="error") | .source]|join(",")' "$B")"; } || warn cellarr.health "HTTP $code"
+    code=$(hc "$B" "$CL/api/v1/downloadclient/testall" "$H" -X POST -H 'Content-Type: application/json' -d '{}')
+    if [[ $code == 200 || $code == 400 ]]; then
+      tot=$(jq 'length' "$B" 2>/dev/null); badc=$(jq '[.[]? | select(.isValid==false)] | length' "$B" 2>/dev/null)
+      [[ ${tot:-0} -gt 0 && ${badc:-1} == 0 ]] && pass cellarr.clients "all $tot download clients test healthy (qBittorrent/slskd through the VPN ns)" || fail cellarr.clients "$badc of ${tot:-0} download clients failing: $(jq -r '[.[]? | select(.isValid==false) | .id|tostring]|join(",")' "$B" 2>/dev/null)"
+    else warn cellarr.clients "downloadclient/testall HTTP $code: TODO verify endpoint in cellarr"; fi
+    code=$(hc "$B" "$CL/api/v1/queue/status" "$H"); [[ $code == 200 ]] && { er=$(jq -r '(.errors // 0) + (.unknownErrors // 0)' "$B"); [[ $er == 0 ]] && pass cellarr.queue "import queue has no errors" || warn cellarr.queue "$er queue items in error state (stuck imports?)"; }
+  else warn cellarr.status "TODO: lidarr-api/LIDARR_API_KEY not readable"; fi
+  code=$(hc "$B" "http://127.0.0.1:7476/" ); [[ $code =~ ^(200|30[1237]|401)$ ]] && pass qui.http "qui answers on 7476 ($code)" || fail qui.http "HTTP $code"
+
+  # ---- qBittorrent (qbittorrent.nix; in the VPN namespace)
+  local QB=http://$NS_ADDR:8080 qu=travis qp
+  code=$(hc "$B" "$QB/api/v2/app/version" ""); 
+  if getsec qp qbittorrent-webui QBITTORRENT_PASSWORD; then
+    : >"$TMP/cj"
+    code=$(printf 'url = "%s/api/v2/auth/login"\nheader = "Referer: %s"\ndata-urlencode = "username=%s"\ndata-urlencode = "password=%s"\n' "$QB" "$QB" "$(cq "$qu")" "$(cq "$qp")" \
+      | curl -sS -K - -c "$TMP/cj" -o "$B" -w '%{http_code}' --max-time 15 2>/dev/null || true)
+    if [[ $code == 200 ]] && grep -q SID "$TMP/cj"; then
+      v=$(curl -sS -b "$TMP/cj" -H "Referer: $QB" --max-time 10 "$QB/api/v2/app/version" 2>/dev/null)
+      pass qbit.login "WebUI login ok, version ${v:-?}"
+      ti=$(curl -sS -b "$TMP/cj" -H "Referer: $QB" --max-time 10 "$QB/api/v2/transfer/info" 2>/dev/null)
+      cs=$(jq -r .connection_status <<<"$ti" 2>/dev/null); [[ $cs == connected ]] && pass qbit.connection "BitTorrent connection_status connected" || warn qbit.connection "connection_status: ${cs:-?} (port forward 42399 open?)"
+      lp=$(curl -sS -b "$TMP/cj" -H "Referer: $QB" --max-time 10 "$QB/api/v2/app/preferences" 2>/dev/null | jq -r .listen_port 2>/dev/null); [[ $lp == 42399 ]] && pass qbit.port "listen_port 42399 (AirVPN forwarded port)" || warn qbit.port "listen_port ${lp:-?} (expected 42399)"
+    else fail qbit.login "login failed (HTTP $code); WebUI reachable at namespace address? $([[ $code == 000 ]] && echo no || echo yes)"; fi
+  else warn qbit.login "TODO: qbittorrent-webui/QBITTORRENT_PASSWORD not readable"; [[ $code != 000 ]] && pass qbit.http "WebUI answers (HTTP $code)" || fail qbit.http "no answer at $QB"; fi
+
+  # ---- slskd (slskd.nix)
+  local SL=http://$NS_ADDR:5030 su sp sk
+  code=$(hc "$B" "$SL/health"); [[ $code == 200 ]] && pass slskd.health "/health 200" || warn slskd.health "/health HTTP $code"
+  tokh=""
+  if getsec su slskd SLSKD_WEB_USERNAME && getsec sp slskd SLSKD_WEB_PASSWORD; then
+    code=$(hc "$B" "$SL/api/v0/session" "header = \"Content-Type: application/json\"
+data = \"{\\\"username\\\":\\\"$(cq "$su")\\\",\\\"password\\\":\\\"$(cq "$sp")\\\"}\""); tk=$(jq -r .token "$B" 2>/dev/null)
+    [[ $code == 200 && -n $tk && $tk != null ]] && { SEEN+=("$tk"); tokh="header = \"Authorization: Bearer $tk\""; }
+  fi
+  if [[ -z $tokh ]] && getsec sk slskd SLSKD_API_KEY; then tokh="header = \"X-API-Key: $(cq "$sk")\""; fi
+  if [[ -n $tokh ]]; then
+    code=$(hc "$B" "$SL/api/v0/server" "$tokh")
+    if [[ $code == 200 ]]; then
+      cn=$(jq -r '.isConnected' "$B"); lg=$(jq -r '.isLoggedIn' "$B"); stt=$(jq -r '.state' "$B")
+      [[ $cn == true && $lg == true ]] && pass slskd.soulseek "connected and logged in to the Soulseek server ($stt)" || fail slskd.soulseek "Soulseek state: $stt (connected=$cn loggedIn=$lg)"
+    else fail slskd.api "API HTTP $code (web login / API key)"; fi
+  else warn slskd.api "TODO: could not authenticate to the slskd API (secrets slskd/*)"; fi
+
+  # ---- FlareSolverr, beets
+  code=$(hc "$B" "http://127.0.0.1:8191/health"); [[ $code == 200 ]] && pass flaresolverr.health "/health 200" || fail flaresolverr.health "HTTP $code"
+  cfgf=$(systemctl cat beets-import 2>/dev/null | grep -oE -- '--config [^ ]+' | head -1 | cut -d' ' -f2); beetbin=$(systemctl cat beets-import 2>/dev/null | grep -oE '/nix/store/[^ ]*/bin/beet' | head -1)
+  if [[ -x $beetbin && -n $cfgf ]]; then
+    v=$(runuser -u media -- "$beetbin" --config "$cfgf" version 2>&1 | head -1)
+    [[ $v == beets* ]] && pass beets.bin "$v" || fail beets.bin "beet version failed: $v"
+    if [[ -r /tank/apps/beets/library.db ]]; then
+      st=$(runuser -u media -- "$beetbin" --config "$cfgf" stats 2>&1 | awk '/^Tracks:/{print $2}')
+      [[ -n $st ]] && pass beets.db "library.db readable, tracks: $st" || warn beets.db "library.db exists but 'beet stats' failed"
+    else warn beets.db "no /tank/apps/beets/library.db yet (created by the first import)"; fi
+  else warn beets.bin "TODO: could not locate the beet binary/config from beets-import.service"; fi
+}
+
+# ============================================================================ VPN
+ns_exec() { ip netns exec "$NS" "$@"; }
+sec_vpn() {
+  hdr "VPN confinement (modules/apps/music/vpn.nix, qbittorrent.nix, slskd.nix)"
+  [[ $(systemctl is-active "$NS" 2>/dev/null) == active ]] && pass vpn.unit "$NS.service active" || { fail vpn.unit "$NS.service $(systemctl is-active $NS)"; return; }
+  ip netns list 2>/dev/null | grep -qw "$NS" || { fail vpn.ns "network namespace $NS missing"; return; }
+  local wgif; wgif=$(ns_exec ip -o link show type wireguard 2>/dev/null | awk -F': ' 'NR==1{print $2}' | cut -d@ -f1)
+  [[ -n $wgif ]] && pass vpn.wg "wireguard interface $wgif inside $NS" || { fail vpn.wg "no wireguard interface in $NS"; return; }
+  if have wg; then
+    hs=$(ns_exec wg show "$wgif" latest-handshakes 2>/dev/null | awk '{print $2}' | sort -n | tail -1)
+    if [[ -n $hs && $hs != 0 ]] && (( now - hs < 180 )); then pass vpn.handshake "latest WireGuard handshake $(human_age $((now-hs))) ago"
+    else warn vpn.handshake "handshake ${hs:+$(human_age $((now-hs))) ago}${hs:-never} (stale > 3 min; PersistentKeepalive=15 expects fresh)"; fi
+  else warn vpn.handshake "TODO: wg binary not available"; fi
+  # public IPs
+  local hip nip org
+  hip=$(curl -sS --max-time 15 https://ipinfo.io/ip 2>/dev/null); nip=$(ns_exec curl -sS --max-time 20 https://ipinfo.io/ip 2>/dev/null)
+  if [[ ! $hip =~ ^[0-9.]+$ ]]; then warn vpn.ip "could not determine the host public IP"
+  elif [[ ! $nip =~ ^[0-9.]+$ ]]; then fail vpn.ip "no internet from inside $NS (tunnel down?)"
+  elif [[ $hip == "$nip" ]]; then fail vpn.ip "LEAK: namespace public IP equals the host public IP ($(mask_ip "$hip"))"
+  else
+    pass vpn.ip "namespace egress $(mask_ip "$nip") differs from host egress $(mask_ip "$hip")"
+    av=$(ns_exec curl -sS --max-time 15 https://airvpn.org/api/whatismyip/ 2>/dev/null | jq -r '.airvpn // empty' 2>/dev/null)
+    org=$(ns_exec curl -sS --max-time 15 https://ipinfo.io/org 2>/dev/null)
+    if [[ $av == true ]]; then pass vpn.airvpn "airvpn.org confirms the namespace exit is an AirVPN server"
+    elif grep -qiE 'air ?vpn' <<<"$org"; then pass vpn.airvpn "ASN/org looks like AirVPN ($org)"
+    else warn vpn.airvpn "TODO: could not confirm AirVPN ownership (airvpn.org API answer '${av:-none}', org '${org:-none}')"; fi
+  fi
+  # DNS
+  local rc; rc=$(ns_exec cat /etc/resolv.conf 2>/dev/null | awk '/^nameserver/{print $2}' | paste -sd' ')
+  [[ $rc == 10.128.0.1 ]] && pass vpn.dns-conf "resolver in $NS is only the VPN's (10.128.0.1)" || fail vpn.dns-conf "resolv.conf in $NS: ${rc:-empty} (expected 10.128.0.1 only)"
+  ns_exec ip route get 10.128.0.1 2>/dev/null | grep -q "dev $wgif" && pass vpn.dns-route "VPN resolver routed through $wgif" || fail vpn.dns-route "route to the VPN resolver does not use $wgif"
+  ns_exec getent ahostsv4 example.com >/dev/null 2>&1 && pass vpn.dns-resolve "name resolution works inside $NS" || fail vpn.dns-resolve "DNS lookup inside $NS failed"
+  local gw; gw=$(ip -4 route show default | awk '{print $3; exit}')
+  if [[ -n $gw ]]; then
+    r=$(ns_exec timeout 4 bash -c "exec 3<>/dev/udp/$gw/53; printf '\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01' >&3; timeout 3 head -c 12 <&3 | wc -c" 2>/dev/null)
+    [[ ${r:-0} -gt 0 ]] && fail vpn.dns-leak "LEAK: the LAN gateway answers DNS queries from inside $NS" || pass vpn.dns-leak "LAN resolver ($(mask_ip "$gw")) not reachable from $NS"
+  fi
+  # processes
+  local u pid cg bad
+  for u in qbittorrent slskd; do
+    pid=$(sd "$u" MainPID)
+    if [[ -z $pid || $pid == 0 ]]; then fail "vpn.proc.$u" "service not running"; continue; fi
+    cg=$(sd "$u" ControlGroup); bad=0; tot=0
+    for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
+      ((tot++)); [[ $(ip netns identify "$p" 2>/dev/null) == "$NS" ]] || ((bad++))
+    done
+    (( tot > 0 && bad == 0 )) && pass "vpn.proc.$u" "all $tot processes run inside $NS (net ns inode $(readlink /proc/$pid/ns/net | tr -dc 0-9))" || fail "vpn.proc.$u" "$bad of $tot processes NOT in $NS (host ns inode $(readlink /proc/self/ns/net | tr -dc 0-9))"
+  done
+  ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ':8080$' && ns_exec ss -H -tlnp | awk '{print $4}' | grep -qE ':5030$' && pass vpn.listen "qBittorrent 8080 and slskd 5030 listen inside $NS" || fail vpn.listen "expected listeners 8080/5030 not found inside $NS"
+  ss -H -tlnp | awk '{print $4}' | grep -qE ':(8080|5030)$' && warn vpn.host-listen "something listens on host port 8080/5030 outside the namespace (portMappings DNAT is normal; a real listener is not)" || pass vpn.host-listen "no host-namespace listener on 8080/5030"
+  for p in 42399 6874; do
+    ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ":$p\$" && pass "vpn.port.$p" "forwarded port $p listening inside $NS" || warn "vpn.port.$p" "nothing listening on $p inside $NS"
+  done
+
+  if (( DO_KILLSWITCH )); then killswitch "$wgif" "$nip"
+  else skip vpn.killswitch "not run (opt-in: --vpn-killswitch; takes the VPN link down for about a minute)"; fi
+}
+
+killswitch() {
+  local wg=$1 before=$2 t i ok dur
+  [[ $before =~ ^[0-9.]+$ ]] || { fail vpn.killswitch "cannot run: namespace has no working egress before the test"; return; }
+  KS_WG=$wg; KS_ROUTES=$( { ip -n "$NS" -4 route show default; ip -n "$NS" -6 route show default; } 2>/dev/null ); KS_ACTIVE=1
+  echo "     (kill-switch test: bringing $wg down inside $NS)"
+  ip -n "$NS" link set "$wg" down; sleep 3
+  during=$(ns_exec curl -sS --max-time 8 https://ipinfo.io/ip 2>/dev/null)
+  during2=$(ns_exec curl -sS --max-time 8 --noproxy '*' http://1.1.1.1/ -o /dev/null -w '%{http_code}' 2>/dev/null)
+  if [[ -z $during && ( -z $during2 || $during2 == 000 ) ]]; then pass vpn.ks-blocked "with the tunnel down, the namespace has no internet (no leak path)"
+  else fail vpn.ks-blocked "LEAK: namespace still reached the internet with $wg down (ip='${during:+$(mask_ip "$during")}', http=$during2)"; fi
+  ip -n "$NS" link set "$wg" up
+  while read -r r; do [[ -n $r ]] && ip -n "$NS" route replace $r 2>/dev/null; done <<<"$KS_ROUTES"
+  ok=""; for i in $(seq 1 30); do sleep 3; after=$(ns_exec curl -sS --max-time 6 https://ipinfo.io/ip 2>/dev/null); [[ $after =~ ^[0-9.]+$ ]] && { ok=1; dur=$((i*3)); break; }; done
+  KS_ACTIVE=""
+  if [[ -n $ok && $after == "$before" ]]; then pass vpn.ks-recover "tunnel recovered after link up and route restore in about ${dur}s, same exit IP"
+  elif [[ -n $ok ]]; then pass vpn.ks-recover "tunnel recovered in about ${dur}s (exit IP changed to $(mask_ip "$after"))"
+  else
+    warn vpn.ks-recover "no traffic after link up; restarting $NS.service to recover"
+    systemctl restart "$NS.service"; sleep 15
+    after=$(ns_exec curl -sS --max-time 15 https://ipinfo.io/ip 2>/dev/null)
+    [[ $after =~ ^[0-9.]+$ ]] && warn vpn.ks-restart "recovered only after restarting $NS.service (qbittorrent/slskd were restarted with it)" || fail vpn.ks-restart "still no egress after restarting $NS.service"
+  fi
+}
+
+# ============================================================================ TIMERS
+sec_timers() {
+  hdr "Retention and self-healing timers (modules/apps/music/reapers.nix, retention.nix, beets.nix)"
+  timer_check timer.seed-reaper seed-reaper 100800                 # daily 05:40
+  timer_check timer.soulseek-cleanup soulseek-cleanup 100800       # daily 04:30
+  timer_check timer.qbit-stalled-reaper qbit-stalled-reaper 3600   # every 15 min
+  timer_check timer.qbit-dead-pruner qbit-dead-pruner 5400         # every 30 min
+  timer_check timer.qbit-protected-forcestart qbit-protected-forcestart 3600
+  timer_check timer.lidarr-slskd-stale-reaper lidarr-slskd-stale-reaper 5400
+  timer_check timer.beets-import beets-import 5400                 # skipped quietly on an empty inbox
+  for j in seed-reaper soulseek-cleanup qbit-stalled-reaper qbit-dead-pruner lidarr-slskd-stale-reaper; do
+    e=$(journalctl -u "$j.service" -n 40 --no-pager -o cat 2>/dev/null | grep -ciE 'traceback|login failed|error|exception')
+    (( e > 0 )) && warn "log.$j" "$e error-looking lines in the last runs: journalctl -u $j" || pass "log.$j" "no errors in the last runs"
+  done
+  grep -q 'APPLIED' <(journalctl -u seed-reaper.service -n 60 --no-pager -o cat 2>/dev/null) && pass retention.seed-apply "seed-reaper runs with APPLY=1 (removal enabled; policy 14 days seeding, 30 on protected)" \
+    || warn retention.seed-apply "no 'APPLIED' line in recent seed-reaper output (not run yet, or dry-run)"
+  n=$(find /tank/media/downloads/soulseek -mindepth 1 -type f ! -path '*/incomplete/*' -links +1 -mmin +720 2>/dev/null | wc -l)
+  (( n == 0 )) && pass retention.soulseek "no hardlink-imported Soulseek files older than 12h left behind" || fail retention.soulseek "$n imported soulseek files (links>1) older than 12h still on disk: soulseek-cleanup not working"
+  n=$(find /tank/media/downloads/soulseek -mindepth 1 -type f ! -path '*/incomplete/*' -mtime +30 2>/dev/null | wc -l)
+  (( n == 0 )) && pass retention.soulseek-old "no Soulseek files older than 30 days" || fail retention.soulseek-old "$n Soulseek files older than 30 days"
+  warn retention.seed-14d "TODO: 14-day seeding cannot be proven by a snapshot; check qBittorrent for imported (nlink>1) music torrents older than 14 days (docs/testing.md manual item)"
+}
+
+# ============================================================================ BACKUP
+sec_backup() {
+  hdr "Backups (modules/apps/postgres.nix)"
+  local db a f
+  for db in immich vaultwarden authentik; do
+    timer_check "backup.timer.$db" "postgresqlBackup-$db" 100800
+    f=/tank/backups/postgres/$db.sql.zst
+    if [[ -s $f ]]; then
+      a=$(( now - $(stat -c %Y "$f") ))
+      if (( a > 180000 )); then fail "backup.dump.$db" "newest dump is $(human_age $a) old"
+      elif (( a > 100800 )); then warn "backup.dump.$db" "newest dump is $(human_age $a) old (nightly 02:30)"
+      else
+        if have zstd && zstd -tq "$f" 2>/dev/null; then pass "backup.dump.$db" "dump $(human_age $a) old, $(du -h "$f" | cut -f1), zstd integrity ok"
+        elif have zstd; then fail "backup.dump.$db" "dump is corrupt (zstd -t failed)"
+        else pass "backup.dump.$db" "dump $(human_age $a) old, $(du -h "$f" | cut -f1) (zstd not available for integrity test)"; fi
+      fi
+    else fail "backup.dump.$db" "no dump at /tank/backups/postgres/$db.sql.zst"; fi
+  done
+}
+
+# ============================================================================ MAIN
+printf 'awesomemediaserver smoke test  %s  host=%s\n' "$(date '+%F %T %Z')" "$(hostname)"
+want sys    && sec_system
+want net    && sec_network
+want apps   && sec_apps
+want vpn    && sec_vpn
+want timers && sec_timers
+want backup && sec_backup
+
+printf '\n'; c 1; printf 'Summary: '; c 0
+printf '%d PASS, %d FAIL, %d WARN, %d SKIP\n' "$NPASS" "$NFAIL" "$NWARN" "$NSKIP"
+
+REPORT=${REPORT:-/root/smoke-test-$(date +%F).md}
+{
+  echo "# Smoke test $(date '+%F %T %Z')"
+  echo
+  echo "Host: $(hostname), NixOS $(nixos-version 2>/dev/null), kernel $(uname -r), up $(uptime -p | sed 's/^up //')"
+  echo "Flags: vpn-killswitch=$DO_KILLSWITCH only=${ONLY:-all}"
+  echo
+  echo "**Summary: $NPASS PASS, $NFAIL FAIL, $NWARN WARN, $NSKIP SKIP**"
+  if (( NFAIL + NWARN > 0 )); then
+    echo; echo "## Needs attention"; echo
+    for i in "${!R_ST[@]}"; do [[ ${R_ST[$i]} == FAIL || ${R_ST[$i]} == WARN ]] && echo "- **${R_ST[$i]}** \`${R_NAME[$i]}\`: ${R_DET[$i]}"; done
+  fi
+  last=""
+  for i in "${!R_ST[@]}"; do
+    if [[ ${R_SEC[$i]} != "$last" ]]; then last=${R_SEC[$i]}; echo; echo "## $last"; echo; echo "| Result | Check | Detail |"; echo "|---|---|---|"; fi
+    d=${R_DET[$i]//|/\\|}; echo "| ${R_ST[$i]} | \`${R_NAME[$i]}\` | $d |"
+  done
+} >"$REPORT"
+chmod 600 "$REPORT"
+echo "Report: $REPORT"
+(( NFAIL == 0 ))
