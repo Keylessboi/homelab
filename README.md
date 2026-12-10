@@ -15,6 +15,16 @@ declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with s
 | Secrets | sops-nix; host age key at `/var/lib/sops-nix/key.txt` |
 | Remote unlock | If the TPM refuses, SSH to the initrd: `ssh -p 2222 root@192.168.1.67`, then `systemd-tty-ask-password-agent --query` |
 
+## Current state (2026-12-10)
+
+- Cut over from k3s on 2026-12-09/10. All apps restored and tested (`docs/testing.md` has the results log).
+- **Music migration in progress.** The 3 TB library is still being copied from the old pool
+  (`music-migration-rsync`; progress in `/root/music-rsync.log`). Until it finishes, the old
+  library is served read-only through an overlay, and cellarr, Octo, beets, the downloaders and
+  the reapers are held off (`homelab.music.migration.active = true`). The cutover steps are in
+  `docs/music-cutover.md`; after that the old disk becomes a mirror of `tank`.
+- Open follow-ups: `docs/backlog.md`.
+
 ## Apps (all on `*.sandstorm.chat`)
 
 | App | Host | Module |

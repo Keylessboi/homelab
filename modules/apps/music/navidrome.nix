@@ -37,8 +37,12 @@ in
       DataFolder = "/srv/apps/navidrome/data";
       CacheFolder = "/srv/apps/navidrome/cache";
       LogLevel = "info";
-      ScanSchedule = "168h";
-      Scanner.PurgeMissing = "full";
+      # Navidrome 0.65 renamed ScanSchedule -> Scanner.Schedule (the old key is ignored and
+      # periodic scans were silently off). Weekly, as before; the file watcher covers new files.
+      Scanner.Schedule = "@every 168h";
+      # Never purge while the migration overlay is in play: a scan that sees an empty /music
+      # (overlay missing) would otherwise delete every track with its plays, stars, playlists.
+      Scanner.PurgeMissing = if config.homelab.music.migration.active then "never" else "full";
       SessionTimeout = "720h";
       EnableSharing = true;
       ReverseProxyWhitelist = "127.0.0.1/32";
