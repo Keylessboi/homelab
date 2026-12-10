@@ -27,5 +27,6 @@
     smartmontools
     pciutils
     usbutils
+    claude-code # on-server health reviews and fixes (CLAUDE.md)
   ];
 }

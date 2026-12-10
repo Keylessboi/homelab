@@ -13,7 +13,7 @@ let
 in
 {
   # sftpgo's nixpkgs license is marked unfreeRedistributable; allow only it.
-  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "sftpgo" ];
+  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "sftpgo" "claude-code" ];
 
   services.sftpgo = {
     enable = true;
