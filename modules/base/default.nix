@@ -9,6 +9,7 @@
     ./ssh.nix
     ./secrets.nix
     ./zfs.nix
+    ./resources.nix
     ./gitops.nix
     ./claude-remote.nix
     ./tailscale.nix

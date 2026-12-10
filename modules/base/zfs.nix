@@ -78,6 +78,28 @@ in
     '';
   };
 
+  # Dataset properties that must hold on every boot, not only at creation (the pool is not
+  # created by this repo). Idempotent: only sets a value that differs.
+  # tank/media: cache metadata only in L2ARC. Streaming and seeding are single-touch reads; the
+  # audit (2026-12-10) measured 887 GB written to the cache vs 336 MB served in ~5 h (2% hits).
+  # Children (tank/media/music, ...) inherit it; `inherit -r` drops any local override below.
+  systemd.services.zfs-dataset-properties = {
+    description = "Enforce ZFS dataset properties (L2ARC policy)";
+    after = [ "zfs-load-key-tank.service" "zfs-mount.service" ];
+    requires = [ "zfs-load-key-tank.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${zfs} list -H tank/media >/dev/null 2>&1 || exit 0
+      [ "$(${zfs} get -H -o value secondarycache tank/media)" = "metadata" ] \
+        || ${zfs} set secondarycache=metadata tank/media
+      ${zfs} inherit -r secondarycache tank/media
+    '';
+  };
+
   systemd.tmpfiles.rules = [ "d /etc/zfs/keys 0700 root root -" ];
 
   services.zfs.autoScrub = {
@@ -166,6 +188,9 @@ in
       "rpool/apps" = {
         target = "tank/replicas/rpool/apps";
         recursive = true;
+        # immich-cache is regenerable thumbnails/transcodes (77 GB on the replica). syncoid
+        # 2.3.0: --exclude-datasets=REGEX (matched against dataset names, repeatable).
+        extraArgs = [ "--exclude-datasets=^rpool/apps/immich-cache$" ];
         recvOptions = "u";
       };
       "rpool/postgres" = {

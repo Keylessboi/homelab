@@ -1,0 +1,101 @@
+# Resource savings from the 2026-12-10 audit: coredump cap, CPU energy preference (with a hook
+# for a gaming mode), unused radios. L2ARC policy and syncoid exclusions live in zfs.nix.
+{ config, lib, pkgs, ... }:
+let
+  # Spin down rotational whole disks that nothing uses: not in an imported zpool (resolved
+  # through by-id/mapper links to the parent disk), no mounted/swap/active-holder children.
+  # Selection is generic; no serial/WWN lives in the repo. `--dry-run` only prints.
+  spindown = pkgs.writeShellApplication {
+    name = "homelab-spindown-idle";
+    runtimeInputs = with pkgs; [ util-linux coreutils gawk gnugrep config.boot.zfs.package sg3_utils hdparm ];
+    text = ''
+      dry=0; [ "''${1:-}" = "--dry-run" ] && dry=1
+      # Every disk that is an ancestor of a pool member device (covers LUKS/dm-backed pools).
+      members=$(
+        { zpool status -P 2>/dev/null | grep -oE '/dev/[^[:space:]]+' || true; } | while read -r p; do
+          lsblk -s -n -l -o NAME,TYPE "$(readlink -f "$p")" 2>/dev/null | awk '$2=="disk"{print $1}'
+        done | sort -u
+      )
+      swaps=$(awk 'NR>1{print $1}' /proc/swaps | while read -r d; do
+          lsblk -s -n -l -o NAME,TYPE "$d" 2>/dev/null | awk '$2=="disk"{print $1}'; done | sort -u)
+      lsblk -d -n -o NAME,TYPE,ROTA,TRAN | awk '$2=="disk" && $3==1 {print $1, $4}' | while read -r name tran; do
+        if echo "$members" | grep -qx "$name"; then echo "keep $name: zpool member"; continue; fi
+        if echo "$swaps" | grep -qx "$name"; then echo "keep $name: swap"; continue; fi
+        # any mountpoint on the disk or its descendants (partitions, dm, md)
+        if [ -n "$(lsblk -n -o MOUNTPOINTS "/dev/$name" | tr -d '[:space:]')" ]; then echo "keep $name: mounted"; continue; fi
+        # an active dm/md/crypt holder on the disk
+        if [ -n "$(ls -A "/sys/block/$name/holders" 2>/dev/null)" ] || ls -d /sys/block/"$name"/"$name"*/holders/* >/dev/null 2>&1; then
+          echo "keep $name: has holders"; continue
+        fi
+        echo "idle $name ($tran): spin down"
+        [ "$dry" = 1 ] && continue
+        case "$tran" in
+          sas|scsi|fc) sg_start --stop "/dev/$name" ;;
+          sata|ata)    hdparm -y "/dev/$name" >/dev/null ;;
+          *)           echo "skip $name: transport $tran unsupported" ;;
+        esac || echo "failed to stop $name" >&2
+      done
+    '';
+  };
+  # homelab-epp <preference>: writes amd-pstate-epp's energy_performance_preference on every
+  # CPU. The gaming mode calls `sudo homelab-epp performance` on start and `balance_power` on stop.
+  homelabEpp = pkgs.writeShellScriptBin "homelab-epp" ''
+    set -eu
+    pref="''${1:-}"
+    case "$pref" in
+      default|performance|balance_performance|balance_power|power) ;;
+      *) echo "usage: homelab-epp <default|performance|balance_performance|balance_power|power>" >&2; exit 2 ;;
+    esac
+    [ "$(id -u)" = 0 ] || { echo "homelab-epp: run as root (sudo)" >&2; exit 1; }
+    n=0
+    for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do
+      [ -w "$f" ] || continue
+      echo "$pref" > "$f"
+      n=$((n + 1))
+    done
+    echo "homelab-epp: $pref set on $n cpus"
+  '';
+in
+{
+  # Keep coredumps (the Notesnook/mongod crashes are worth a look) but bound them: 106 dumps
+  # had grown to 819 MB. Oldest are dropped past MaxUse; never fill the disk past KeepFree.
+  systemd.coredump.settings.Coredump = {
+    MaxUse = "300M";
+    KeepFree = "2G";
+    ProcessSizeMax = "256M";
+    ExternalSizeMax = "256M";
+  };
+
+  # amd-pstate-epp: balance_power at boot (audit: est. 1-4 W at light load). Not re-run on
+  # switch (restartIfChanged=false) so a gaming mode's `homelab-epp performance` survives deploys.
+  systemd.services.homelab-epp = {
+    description = "CPU energy_performance_preference = balance_power";
+    wantedBy = [ "multi-user.target" ];
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${homelabEpp}/bin/homelab-epp balance_power";
+    };
+  };
+
+  # Unused radios (server is wired: networkd matches en* only, no bluetooth/wpa_supplicant/iwd
+  # service). Takes effect at the next reboot; `modprobe mt7921e btusb` to bring them back.
+  boot.blacklistedKernelModules = [ "mt7921e" "btusb" ];
+
+  # Idle spinning disks (currently one unmounted SAS drive, ~5-7 W estimated): stop them once
+  # at boot. They spin up on their own at first access. Selection logic: see `spindown` above;
+  # check with `sudo homelab-spindown-idle --dry-run`.
+  environment.systemPackages = [ homelabEpp spindown ];
+  systemd.services.homelab-spindown-idle = {
+    description = "Spin down idle disks that are not in any pool";
+    after = [ "zfs-import.target" "zfs-mount.service" "zfs-l2arc-tank.service" "local-fs.target" ];
+    wantedBy = [ "multi-user.target" ];
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${spindown}/bin/homelab-spindown-idle";
+    };
+  };
+}

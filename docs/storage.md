@@ -56,9 +56,19 @@ of usable rpool. Keep rpool under 80% used.
 ## L2ARC
 
 The 128 GiB partition caches tank. ZFS cannot set cache policy per directory, only per
-dataset. Keep the defaults: `tank/media` (and the rest of tank) keeps `secondarycache=all`
-and the module parameters stay at their defaults. Completed seeding data and the music library
-benefit; the owner is recommended to leave this unchanged.
+dataset. `tank/media` (library, downloads, seeding; children such as `tank/media/music`
+inherit) has `secondarycache=metadata`: only metadata is cached, file data is not.
+
+Why (audit 2026-12-10, about 5 h of rsync migration plus seeding and streaming): 887 GB was
+written to the L2ARC but only 336 MB was read back from it (2% hit rate, 48.8k hits against
+2.36M misses). Streaming and seeding are single-touch reads, so the cache just rolled over
+(about 4 TB/day of NVMe writes, competing with Postgres and Immich for IO). Keeping metadata
+still speeds directory walks and scans. The policy is enforced at every boot by
+`zfs-dataset-properties` (modules/base/zfs.nix). The module parameters stay at their defaults
+(`l2arc_write_max` is already 8 MiB/s; the measured 49 MB/s was warm-up boost on data that is
+no longer admitted). Re-check `l2_hits`/`l2_misses` in `/proc/spl/kstat/zfs/arcstats` after a
+few weeks; to restore data caching run `zfs set secondarycache=all tank/media` and remove the
+property from the unit.
 
 ## Redundancy and restore
 
@@ -69,6 +79,9 @@ benefit; the owner is recommended to leave this unchanged.
   ZFS-encrypted; the target inherits tank's encryption. Replicas are received unmounted
   (`recv -u`, `mountpoint=none` parent). The parent datasets are created by
   `zfs-replicas-parent.service`.
+- `rpool/apps/immich-cache` is excluded from replication (`--exclude-datasets`): thumbnails and
+  transcodes are regenerable by Immich jobs after a restore. An older replica copy, if present,
+  is no longer updated and can be destroyed by the owner.
 - `rpool/scratch` is not snapshotted or replicated (disposable in-progress data).
 - Losing the NVMe loses at most about 1 hour of app state. Torrents in progress are
   re-downloaded. Postgres additionally has nightly dumps in `/tank/backups/postgres`.

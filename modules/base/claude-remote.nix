@@ -31,6 +31,9 @@ in
         User = cfg.user;
         WorkingDirectory = cfg.directory;
         ExecStart = "${pkgs.claude-code}/bin/claude remote-control --name ${cfg.name} --spawn same-dir";
+        # The TUI redraws ("space to show QR code ...") were ~60% of all journal lines. Drop
+        # stdout, keep stderr; failures still show as unit state (log watcher: failed units).
+        StandardOutput = "null";
         Restart = "always";
         # The CLI holds a per-folder lock for about a minute after an unclean exit.
         RestartSec = 90;

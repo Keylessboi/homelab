@@ -34,12 +34,30 @@ in
     host = "127.0.0.1";
     port = 2283;
     mediaLocation = "/tank/apps/immich/library";
-    # null = configure in the web UI (settings live in the DB, like the source).
-    settings = null;
+    # Declarative config (IMMICH_CONFIG_FILE=/run/immich/config.json). While `settings` is
+    # non-null the admin UI shows these values read-only; unlisted keys keep Immich's defaults.
+    # The DB held only defaults when this was set (audit 2026-12-10), so nothing was overridden.
+    settings = {
+      ffmpeg = {
+        # "smaller transcodes" (owner decision 2026-12-10): 720p, h264 (plays everywhere), CRF 28,
+        # VA-API on the RX 5500 (radeonsi). Policy stays "required": only files the browser
+        # cannot play natively are transcoded; "optimal" would also shrink every >720p h264 video.
+        transcode = "required";
+        targetResolution = "720";
+        targetVideoCodec = "h264";
+        crf = 28;
+        preset = "medium";
+        accel = "vaapi";
+        accelDecode = false; # hardware encode only; decode on CPU is robust for odd phone codecs
+        preferredHwDevice = "/dev/dri/renderD128";
+      };
+    };
     machine-learning.enable = true;
-    # VAAPI later: accelerationDevices = [ "/dev/dri/renderD128" ];
-    # then add the immich user to the "render"/"video" groups.
+    # Grants immich-server the render node (the unit otherwise has PrivateDevices); also shared
+    # with the gaming module's Wolf container, which only needs read-write on the same node.
+    accelerationDevices = [ "/dev/dri/renderD128" ];
   };
+  users.users.${config.services.immich.user}.extraGroups = [ "render" "video" ];
 
   # The module only fixes mode on an existing mediaLocation; make sure it exists.
   systemd.tmpfiles.settings."10-immich-data"."/tank/apps/immich/library".d = {
