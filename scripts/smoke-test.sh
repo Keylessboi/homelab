@@ -195,8 +195,8 @@ sec_system() {
   [[ -z $unm ]] && pass boot.tank-mounted "all mountable tank datasets mounted" || fail boot.tank-mounted "not mounted: $unm"
   if systemctl cat music-migration-mounts.service >/dev/null 2>&1; then
     local mu m_bad=""
-    for mu in music-migration-mounts music-migration-rsync; do
-      [[ $(systemctl is-active "$mu") == active || ( $mu == music-migration-rsync && -e /var/lib/music-migration/copy-complete ) || $(systemctl show "$mu" -p Result --value) == success && $(systemctl is-active "$mu") == inactive && $mu == music-migration-mounts ]] || m_bad+=" $mu($(systemctl is-active "$mu"))"
+    for mu in music-migration-mounts music-migration-transcode; do
+      [[ $(systemctl is-active "$mu") == active || ( $mu == music-migration-transcode && -e /var/lib/music-migration/transcode-complete ) || $(systemctl show "$mu" -p Result --value) == success && $(systemctl is-active "$mu") == inactive && $mu == music-migration-mounts ]] || m_bad+=" $mu($(systemctl is-active "$mu"))"
     done
     [[ -z $m_bad ]] && pass boot.migration "music migration units active (or rsync finished)" || fail boot.migration "migration is declared active but:$m_bad"
   else skip boot.migration "migration units not declared (homelab.music.migration.active = false)"; fi
@@ -258,10 +258,11 @@ sec_system() {
   [[ -d /tank/backups/postgres ]] || missing+=" /tank/backups/postgres(dir)"
   [[ -z $missing ]] && pass zfs.datasets "tank/replicas(+rpool/apps,postgres), media, backups/postgres, apps present" || fail zfs.datasets "missing:$missing (docs/install.md section 5)"
   missing=""
-  for d in $(zfs list -H -o name -r rpool/apps 2>/dev/null | sed -n 's#^rpool/apps/##p') ; do
+  # immich-cache (regenerable thumbnails/transcodes) is deliberately not replicated (syncoid exclude).
+  for d in $(zfs list -H -o name -r rpool/apps 2>/dev/null | sed -n 's#^rpool/apps/##p' | grep -vx 'immich-cache') ; do
     zfs list -H "tank/replicas/rpool/apps/$d" >/dev/null 2>&1 || missing+=" $d"
   done
-  [[ -z $missing ]] && pass zfs.replica-children "every rpool/apps/* child has a replica" || fail zfs.replica-children "no replica for:$missing"
+  [[ -z $missing ]] && pass zfs.replica-children "every rpool/apps/* child has a replica (immich-cache excluded by design)" || fail zfs.replica-children "no replica for:$missing"
   local um; um=$(zfs list -H -o name,mounted,canmount,mountpoint -t filesystem 2>/dev/null | awk '$3=="on"&&$2=="no"&&$4 ~ /^\//{print $1}' | paste -sd' ')
   [[ -z $um ]] && pass zfs.mounted "all mountable datasets mounted" || fail zfs.mounted "not mounted: $um"
   for d in rpool/postgres rpool/apps/vaultwarden; do
