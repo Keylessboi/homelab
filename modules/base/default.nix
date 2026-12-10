@@ -9,6 +9,7 @@
     ./secrets.nix
     ./zfs.nix
     ./gitops.nix
+    ./claude-remote.nix
     ./tailscale.nix
     ./caddy.nix
     ./monitoring.nix
