@@ -103,7 +103,10 @@ emit() {  # emit STATUS NAME DETAIL
   R_ST+=("$st"); R_NAME+=("$name"); R_DET+=("$det"); R_SEC+=("$CUR_SEC")
   c "$col"; printf '%-4s' "$st"; c 0; printf ' %-26s %s\n' "$name" "$det"
 }
-pass() { emit PASS "$@"; }; fail() { emit FAIL "$@"; }; warn() { emit WARN "$@"; }; skip() { emit SKIP "$@"; }
+pass() { emit PASS "$@"; }; MIG=0; systemctl cat music-migration-mounts.service >/dev/null 2>&1 && MIG=1   # homelab.music.migration.active
+MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader|octo|octo-sonic|octo-yt-dlp-shim)|http\.octo.*|cellarr\..*|beets\..*|subsonic\.octo\..*|navidrome\.songs|timer\.(seed-reaper|soulseek-cleanup|qbit-stalled-reaper|qbit-dead-pruner|qbit-protected-forcestart|lidarr-slskd-stale-reaper|beets-import))$'
+# During the music migration the library writers/stack are off by design: report them as WARN, not FAIL.
+fail() { if (( MIG )) && [[ $1 =~ $MIG_OFF_RE ]]; then emit WARN "$1" "off by design during music migration: ${*:2}"; else emit FAIL "$@"; fi; }; warn() { emit WARN "$@"; }; skip() { emit SKIP "$@"; }
 hdr() { CUR_SEC=$1; printf '\n'; c 1; printf '== %s ==\n' "$1"; c 0; }
 want() { [[ -z $ONLY ]] || [[ ,$ONLY, == *,$1,* ]]; }
 
@@ -183,6 +186,19 @@ sec_system() {
   esac
   local failed; failed=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ')
   [[ -z $failed ]] && pass sys.failed "no failed units" || fail sys.failed "$failed"
+
+  # survives-reboot checks
+  local oc; oc=$(journalctl -b --no-pager 2>/dev/null | grep -ci 'ordering cycle')
+  (( oc == 0 )) && pass boot.no-ordering-cycle "no 'ordering cycle' lines in this boot's journal" || fail boot.no-ordering-cycle "$oc ordering-cycle lines in journalctl -b (a unit was dropped; tank may not mount at boot)"
+  local unm; unm=$(zfs get -H -r -t filesystem -o name,value mounted tank 2>/dev/null | awk -v OFS=' ' '$2=="no"{print $1}' | while read -r d; do [[ $(zfs get -H -o value canmount "$d") == on && $(zfs get -H -o value mountpoint "$d") != none ]] && echo "$d"; done | paste -sd' ')
+  [[ -z $unm ]] && pass boot.tank-mounted "all mountable tank datasets mounted" || fail boot.tank-mounted "not mounted: $unm"
+  if systemctl cat music-migration-mounts.service >/dev/null 2>&1; then
+    local mu m_bad=""
+    for mu in music-migration-mounts music-migration-rsync; do
+      [[ $(systemctl is-active "$mu") == active || ( $mu == music-migration-rsync && -e /var/lib/music-migration/copy-complete ) || $(systemctl show "$mu" -p Result --value) == success && $(systemctl is-active "$mu") == inactive && $mu == music-migration-mounts ]] || m_bad+=" $mu($(systemctl is-active "$mu"))"
+    done
+    [[ -z $m_bad ]] && pass boot.migration "music migration units active (or rsync finished)" || fail boot.migration "migration is declared active but:$m_bad"
+  else skip boot.migration "migration units not declared (homelab.music.migration.active = false)"; fi
 
   if [[ $(readlink -f /run/booted-system/kernel) != "$(readlink -f /run/current-system/kernel)" ]]; then
     warn sys.reboot "kernel changed since boot: reboot pending (needs TPM unlock to work, see sys.luks)"

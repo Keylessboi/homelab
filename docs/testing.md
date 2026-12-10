@@ -141,3 +141,28 @@ Unverified suspicions, not confirmed failures; the smoke-test check that would c
 - Notesnook (`notesnook.nix`): the container environment is unverified (TODO in the file), MongoDB needs
   a one-off `rs.initiate()` and Garage a one-off layout assignment: `notesnook.mongo`, `notesnook.garage*`.
 - CrowdSec whitelist (`security.nix` trusted-networks) has no 127.0.0.0/8; local test traffic can be banned.
+
+## 3. Results log
+
+### 2026-12-10 cutover verification (after reboot test, 073cd24)
+
+Smoke test: 172 PASS, 0 FAIL, 43 WARN. `--only vpn --vpn-killswitch`: 17 PASS (tunnel down means
+no connectivity in the namespace, recovered in about 3 s, same exit IP).
+
+| Area | Result | Notes |
+|---|---|---|
+| Boot / reboot | PASS | `running`, no ordering cycle in `journalctl -b`, all tank datasets mounted, migration units active (checks `boot.*`) |
+| ZFS | PASS (WARN single disk) | pools ONLINE, L2ARC present, ARC max 8 GiB, no scrub yet |
+| Syncoid / sanoid | PASS | all 12 `rpool/apps/*` children replicated under `tank/replicas/rpool/apps` after one manual run |
+| TLS / Caddy / public DNS | PASS | 13 valid certs, DNS = WAN IP, hairpin works on the LAN. Off-LAN reachability still needs a phone on mobile data |
+| Vaultwarden, Authentik | PASS | health, SSO discovery, forward auth, spoof tests |
+| Immich | PASS | ping `pong`, 10775 assets, thumbnail files exist, paths under the new prefix |
+| Notesnook | PASS | sync, identity, sse, monograph health 200, Garage S3 answers (403 unauthenticated) |
+| VPN + slskd | PASS | exit IP differs, AirVPN confirmed, qBittorrent and slskd only in the namespace, 5030 listening, kill switch holds |
+| LAN ports | PASS | only 22, 80, 443 reachable from the LAN (8080/5030 closed) |
+| Security | PASS | CrowdSec + bouncer, rate limit on 13 routes, no self-ban |
+| Music stack (cellarr, octo, beets, reapers) | OFF by design | reported as WARN while `homelab.music.migration.active`; re-test at the cutover (`docs/music-cutover.md`). Navidrome song count is 0 until a scan runs on the migrated library |
+| Postgres dumps | WARN | first run 02:30; re-check |
+
+Open for later: DB dumps after 02:30, music cutover re-test, off-LAN public check, `qbit.connection`
+(forwarded port reachability), `beet version` traceback.
