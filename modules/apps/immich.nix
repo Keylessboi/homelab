@@ -89,6 +89,9 @@ in
   # OAuth client secret: extracted from the migrated immich.json (sops) into a root-only file
   # that immich-server's config renderer loads via LoadCredential.
   sops.secrets."immich-config/IMMICH_CONFIG_JSON" = { };
+  # Admin API key (root-only file under /run/secrets/immich-api): lets scripts/smoke-test.sh run its
+  # asset/original/thumbnail checks through the API instead of falling back to the database.
+  sops.secrets."immich-api/IMMICH_API_KEY" = { };
   systemd.services.immich-oauth-secret = {
     description = "Extract Immich's OAuth client secret from the migrated config";
     before = [ "immich-server.service" ];

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,parity]
 #                              [--report PATH] [--no-color] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -879,6 +879,118 @@ sec_gaming() {
     && pass gaming.steam-login "Steam has a logged-in user in the persistent state" || warn gaming.steam-login "no Steam login yet (owner: first streamed session, docs/gaming.md)"
 }
 
+# ============================================================================ MIGRATION PARITY
+# Config that lived OUTSIDE the migrated databases on the old cluster (config files, env, Authentik
+# wiring) and is therefore only present if a module re-creates it. The check that was missing when
+# Immich lost "Sign in with Authentik": a restored database says nothing about these. Map of where
+# each app's configuration lives: docs/migration-data-map.md ("Migration parity").
+# authz_flow NAME URL: GET an Authentik authorize URL; success is a 302 into an /if/flow/ page.
+# A provider with the wrong redirect URI answers 400 "Redirect URI Error" instead.
+authz_flow() {
+  local name=$1 url=$2 code
+  code=$(HC_TIMEOUT=15 hc "$B" "$url" "" --resolve "authentik.$DOMAIN:443:127.0.0.1" -D "$TMP/h")
+  if [[ $code =~ ^30[12]$ && $(loc) == */if/flow/* ]]; then pass "$name.flow" "authorize -> Authentik authentication flow (no redirect-URI error)"
+  elif grep -qi 'redirect uri error' "$B" 2>/dev/null; then fail "$name.flow" "Authentik answers 'Redirect URI Error': provider redirect URIs do not match the app's current hostname"
+  else fail "$name.flow" "authorize URL returned HTTP $code (location: $(loc | sed -E 's/\?.*//'))"; fi
+}
+sec_parity() {
+  hdr "Migration parity: SSO and config outside the databases (docs/migration-data-map.md)"
+  local code u cfg v cs=cscli csc=()
+  if ! have cscli; then
+    cfg=$(systemctl cat crowdsec 2>/dev/null | grep -oE -- '-c [^ ]+' | head -1 | cut -d' ' -f2)
+    cs=$(systemctl cat crowdsec 2>/dev/null | grep -oE '/nix/store/[^ ]*/bin/cscli' | head -1)
+  fi
+  csc=("$cs"); [[ -n ${cfg:-} ]] && csc=("$cs" -c "$cfg")
+  local AKH="https://authentik.$DOMAIN/application/o/authorize/"
+
+  # ---- Immich: oauth block of services.immich.settings (old immich.json via IMMICH_CONFIG_FILE)
+  local IM=http://127.0.0.1:2283
+  code=$(hc "$B" "$IM/api/server/features")
+  [[ $code == 200 && $(jq -r .configFile "$B" 2>/dev/null) == true ]] && pass immich.config-file "server runs from a config file (IMMICH_CONFIG_FILE)" || fail immich.config-file "configFile is not true (HTTP $code): settings come from the database again, the oauth/integrity block is not applied"
+  [[ $(jq -r .oauth "$B" 2>/dev/null) == true ]] && pass immich.sso "oauth enabled in /api/server/features" || fail immich.sso "oauth is NOT enabled: 'Sign in with Authentik' is missing (services.immich.settings.oauth, modules/apps/immich.nix)"
+  [[ $(jq -r .passwordLogin "$B" 2>/dev/null) == true ]] && pass immich.password-login "password login still enabled (SSO is additional, as before)" || warn immich.password-login "password login disabled"
+  code=$(hc "$B" "$IM/api/server/config"); v=$(jq -r .oauthButtonText "$B" 2>/dev/null)
+  [[ -n $v && $v != null ]] && pass immich.sso-button "login button text: $v" || fail immich.sso-button "no oauth button text in /api/server/config"
+  for ru in "https://immich.$DOMAIN/auth/login" "app.immich:///oauth-callback"; do
+    code=$(hc "$B" "$IM/api/oauth/authorize" "header = \"content-type: application/json\"
+data = \"{\\\"redirectUri\\\":\\\"$ru\\\"}\""); u=$(jq -r '.url // empty' "$B" 2>/dev/null)
+    n=immich.sso-start.$([[ $ru == app.* ]] && echo mobile || echo web)
+    if [[ $u == $AKH* ]]; then authz_flow "$n" "$u"; else fail "$n.url" "POST /api/oauth/authorize HTTP $code, no Authentik URL (issuerUrl/clientId wrong?)"; fi
+  done
+
+  # ---- Vaultwarden (oidcwarden): SSO_* env; start of the SSO login from the web vault
+  local VW=http://127.0.0.1:8222
+  code=$(hc "$B" "$VW/api/config"); [[ $(jq -r .settings.ssoEnabled "$B" 2>/dev/null) == true ]] && pass vw.sso-enabled "ssoEnabled in /api/config" || fail vw.sso-enabled "SSO is not enabled in Vaultwarden's config (SSO_ENABLED / SSO_* env, vaultwarden.nix)"
+  code=$(hc "$B" "$VW/identity/connect/authorize?client_id=web&redirect_uri=https%3A%2F%2Fvaultwarden.$DOMAIN%2Fsso-connector.html&response_type=code&scope=api+offline_access&state=smoke&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&response_mode=query&domain_hint=x" "" -D "$TMP/h")
+  u=$(loc); if [[ $code =~ ^30[1278]$ && $u == $AKH* ]]; then authz_flow vw.sso-start "$u"; else fail vw.sso-start.url "SSO authorize HTTP $code, location '$(sed -E 's/\?.*//' <<<"$u")'"; fi
+
+  # ---- qui: QUI__OIDC_* env (the login page lists the OIDC button from this endpoint)
+  code=$(hc "$B" "http://127.0.0.1:7476/api/auth/oidc/config"); u=$(jq -r '.authorizationUrl // empty' "$B" 2>/dev/null)
+  if [[ $code == 200 && $(jq -r .enabled "$B" 2>/dev/null) == true ]]; then pass qui.sso "OIDC enabled in qui"; else fail qui.sso "qui OIDC not enabled (HTTP $code; QUI__OIDC_* env, qui.nix)"; fi
+  if [[ $u == $AKH* ]]; then authz_flow qui.sso-start "$u"; else fail qui.sso-start.url "no Authentik authorizationUrl from qui"; fi
+
+  # ---- Navidrome: reverse-proxy auth (ReverseProxyUserHeader / Whitelist) behind Authentik forward auth
+  local nu=""
+  if getsec nu octo NAVIDROME_USER; then
+    code=$(hc "$B" "http://127.0.0.1:4533/rest/ping.view?v=1.16.1&c=smoke&f=json" "header = \"X-authentik-username: $(cq "$nu")\"")
+    [[ $(jq -r '."subsonic-response".status' "$B" 2>/dev/null) == ok ]] && pass navidrome.proxy-auth "identity header from loopback is accepted as login (ReverseProxyUserHeader)" || fail navidrome.proxy-auth "header X-authentik-username not accepted (HTTP $code): forward-auth users would land on Navidrome's own login"
+    code=$(hc "$B" "http://127.0.0.1:4533/api/album?_end=1" ""); [[ $code == 401 ]] && pass navidrome.no-header "no header, no session -> 401" || fail navidrome.no-header "native API without credentials returned $code"
+  else warn navidrome.proxy-auth "TODO: octo/NAVIDROME_USER not readable"; fi
+
+  # ---- Notesnook: env that came from the old ConfigMap notesnook-env; Garage CORS lives in Garage's metadata
+  for pair in "identity:DISABLE_SIGNUPS:true" "identity:INSTANCE_NAME:sandstorm" "sync:INSTANCE_NAME:sandstorm"; do
+    IFS=: read -r cn var want_v <<<"$pair"
+    v=$(podman exec "notesnook-$cn" printenv "$var" 2>/dev/null)
+    [[ $v == "$want_v" ]] && pass "notesnook.$cn.$var" "$var=$v" || fail "notesnook.$cn.$var" "$var is '${v:-unset}', expected $want_v (notesnook.nix appEnv; DISABLE_SIGNUPS=false means public sign-ups)"
+  done
+  code=$(hc "$B" "http://127.0.0.1:3900/attachments/parity" "" -X OPTIONS -H 'Origin: https://app.notesnook.com' -H 'Access-Control-Request-Method: PUT' -D "$TMP/h")
+  hdrs | grep -qi '^access-control-allow-origin:' && pass notesnook.cors "Garage answers CORS preflights for attachment uploads" || fail notesnook.cors "no CORS headers from Garage on the attachments bucket (web uploads fail; set with a PutBucketCors call, lives in Garage metadata)"
+
+  # ---- Authentik: providers, outpost membership, redirect URIs (database state, asserted from outside)
+  local out; out=$(timeout 120 podman exec -i authentik-server ak shell 2>/dev/null <<'PYEOF' | grep '^PARITY|'
+from authentik.providers.oauth2.models import OAuth2Provider
+from authentik.providers.proxy.models import ProxyProvider
+from authentik.outposts.models import Outpost
+emb = set(p.pk for o in Outpost.objects.filter(managed="goauthentik.io/outposts/embedded") for p in o.providers.all())
+for p in ProxyProvider.objects.all():
+    a = getattr(p, "application", None)
+    print("PARITY|proxy|%s|%s|%s|%s" % (p.external_host, p.mode, a.slug if a else "-", p.pk in emb))
+for p in OAuth2Provider.objects.all():
+    a = getattr(p, "application", None)
+    print("PARITY|oauth|%s|%s|%s" % (p.name, a.slug if a else "-", ",".join(r.url for r in p.redirect_uris)))
+PYEOF
+)
+  if [[ -z $out ]]; then warn authentik.providers "could not read providers (ak shell in authentik-server failed)"
+  else
+    local h kind stale=""
+    for h in $AUTH_HOSTS; do
+      grep -q "^PARITY|proxy|https://$h.$DOMAIN|forward_single|[^|-][^|]*|True$" <<<"$out" && pass "authentik.proxy.$h" "forward-auth provider + application, in the embedded outpost" || fail "authentik.proxy.$h" "no forward-auth provider with application on the embedded outpost for https://$h.$DOMAIN"
+    done
+    for pair in "immich:immich" "vaultwarden:vaultwarden" "qui:qui-oidc"; do
+      IFS=: read -r h slug <<<"$pair"
+      grep -E "^PARITY\|oauth\|[^|]*\|$slug\|.*https://$h\.$DOMAIN/" <<<"$out" >/dev/null && pass "authentik.oauth.$h" "OIDC provider+application '$slug' with redirect URI on https://$h.$DOMAIN" || fail "authentik.oauth.$h" "no OIDC application '$slug' with a redirect URI on https://$h.$DOMAIN (old hostname?)"
+    done
+    # providers of apps that no longer exist here: removal candidates, never removed automatically
+    while IFS='|' read -r _ kind a b c _; do
+      if [[ $kind == proxy ]]; then h=${a#https://}; h=${h%%.*}; else h=$(sed -E 's#^https?://([^./]+)\..*#\1#' <<<"${c%%,*}"); fi
+      [[ " $STATIC_HOSTS " == *" $h "* ]] || stale+="$h "
+    done <<<"$out"
+    [[ -z $stale ]] && pass authentik.stale "no providers for retired apps" || warn authentik.stale "providers for hostnames that are not served any more (removal candidates, owner decides): $(tr ' ' '\n' <<<"$stale" | sed '/^$/d' | sort -u | paste -sd' ')"
+  fi
+  v=$(podman exec authentik-server printenv AUTHENTIK_EMAIL__HOST 2>/dev/null); [[ -n $v ]] && pass authentik.email-env "SMTP host set for the server (password recovery / notifications)" || fail authentik.email-env "AUTHENTIK_EMAIL__HOST empty (authentik.nix)"
+
+  # ---- SFTPGo: the old Nextcloud had Authentik SSO; files.nix has no OIDC block yet
+  local sfc; sfc=$(systemctl show -p Environment sftpgo 2>/dev/null | grep -oE 'SFTPGO_CONFIG_FILE=[^ "]+' | cut -d= -f2)
+  [[ -n $sfc ]] && grep -q 'config_url' "$sfc" 2>/dev/null && pass sftpgo.sso "OIDC configured in SFTPGo" || warn sftpgo.sso "no OIDC in SFTPGo (the old Nextcloud logged in through Authentik; needs an Authentik provider + files/FILES_OIDC_CLIENT_SECRET in sops, files.nix)"
+
+  # ---- CrowdSec: scenarios and whitelist that were custom on the old cluster
+  v=$("${csc[@]}" scenarios list -o raw 2>/dev/null)
+  grep -q 'custom/http-generic-bf-loose' <<<"$v" && pass crowdsec.loose-bf "loose http-generic-bf scenario loaded (old ConfigMap crowdsec-scenarios)" || fail crowdsec.loose-bf "custom/http-generic-bf-loose not loaded: the hub's strict generic brute-force limit applies again (security.nix)"
+  "${csc[@]}" simulation status 2>&1 | grep -q 'crowdsecurity/http-generic-bf' && pass crowdsec.strict-simulated "hub http-generic-bf only simulates" || warn crowdsec.strict-simulated "hub http-generic-bf is not in simulation mode: two brute-force limits apply"
+  v=$(awk '/^ *ip:/{f=1;next} f&&/^ *- /{n++} f&&!/^ *- /{f=0} END{print n+0}' /etc/crowdsec/parsers/s02-enrich/0-nixos-generated.yaml 2>/dev/null)
+  (( ${v:-0} > 0 )) && pass crowdsec.owner-ips "$v owner WAN address(es) whitelisted" || warn crowdsec.owner-ips "no owner WAN address whitelisted (old cluster had two; homelab.security.whitelistIps is empty, set it privately)"
+}
+
 # ============================================================================ MAIN
 printf 'awesomemediaserver smoke test  %s  host=%s\n' "$(date '+%F %T %Z')" "$(hostname)"
 want sys    && sec_system
@@ -888,6 +1000,7 @@ want vpn    && sec_vpn
 want timers && sec_timers
 want backup && sec_backup
 want gaming && sec_gaming
+want parity && sec_parity
 
 printf '\n'; c 1; printf 'Summary: '; c 0
 printf '%d PASS, %d FAIL, %d WARN, %d SKIP\n' "$NPASS" "$NFAIL" "$NWARN" "$NSKIP"

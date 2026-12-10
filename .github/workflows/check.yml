@@ -38,6 +38,10 @@ jobs:
         working-directory: src
         run: nix eval "path:$PWD#nixosConfigurations.awesomemediaserver-base.config.system.build.toplevel.drvPath"
 
+      - name: Migration parity (config that lived outside the databases of the old cluster)
+        working-directory: src
+        run: bash scripts/check-parity.sh
+
       - name: Build Caddy with plugins (checks the withPlugins hash)
         working-directory: src
         run: nix build --no-link -L "path:$PWD#nixosConfigurations.awesomemediaserver.config.services.caddy.package"

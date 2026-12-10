@@ -32,6 +32,19 @@ let
     SSE_SERVER_PORT=7264
     MONOGRAPH_PUBLIC_URL=https://notesnook-mono.${domain}
   '';
+  # The old cluster's ConfigMap `notesnook-env` was injected into all four app containers
+  # (envFrom). The hosts/ports are in `peers`; these are the rest. DISABLE_SIGNUPS=true is what
+  # keeps the public identity endpoint from creating accounts for strangers (the cutover lost
+  # it once: the env set was rebuilt from upstream names instead of copied).
+  # KNOWN_PROXIES and NOTESNOOK_CORS_ORIGINS were empty in the old ConfigMap and stay unset.
+  appEnv = ''
+    DISABLE_SIGNUPS=true
+    INSTANCE_NAME=sandstorm
+    NOTESNOOK_APP_PUBLIC_URL=https://app.notesnook.com
+    NOTESNOOK_API_PUBLIC_URL=https://notesnook-api.${domain}
+    AUTH_SERVER_PUBLIC_URL=https://notesnook-auth.${domain}
+    ATTACHMENTS_SERVER_PUBLIC_URL=https://notesnook-files.${domain}
+  '';
   idOwner = { user = "1000"; group = "1000"; mode = "0750"; };
   requiresNet = {
     after = [ "podman-network-${net}.service" ];
@@ -68,7 +81,7 @@ in
         S3_BUCKET_NAME=attachments
         NOTESNOOK_APP_HOST=https://app.notesnook.com
         NOTESNOOK_SERVER_PORT=5264
-        ${peers}'';
+        ${peers}${appEnv}'';
     };
     "notesnook-identity.env" = {
       restartUnits = [ "podman-notesnook-identity.service" ];
@@ -81,13 +94,13 @@ in
         NOTESNOOK_APP_HOST=https://app.notesnook.com
         NOTESNOOK_SERVER_HOST=notesnook-sync
         NOTESNOOK_SERVER_PORT=5264
-        ${peers}'';
+        ${peers}${appEnv}'';
     };
     "notesnook-sse.env" = {
       restartUnits = [ "podman-notesnook-sse.service" ];
       content = ''
         NOTESNOOK_API_SECRET=${p."notesnook/NOTESNOOK_API_SECRET"}
-        ${peers}'';
+        ${peers}${appEnv}'';
     };
     "notesnook-monograph.env" = {
       restartUnits = [ "podman-notesnook-monograph.service" ];
@@ -99,7 +112,7 @@ in
         PUBLIC_URL=https://notesnook-mono.${domain}
         HOST=0.0.0.0
         PORT=3000
-      '';
+        ${appEnv}'';
     };
     # Garage config: only the secrets are from sops. TODO verify the rest against the
     # source garage.toml (it was not readable when this module was written).

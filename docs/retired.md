@@ -21,8 +21,9 @@ not migrated to the NixOS rebuild. Their data may remain on `tank` until trimmed
 - gluetun, the in-pod HTTP proxy and the Nextcloud upload hook of the old qBittorrent pod
   (replaced by the VPN-Confinement namespace; Nextcloud is retired; nextcloud-upload-sweep,
   games-mount-scan)
-- Traefik middlewares (crowdsec bouncer, rate-limit) in front of the public sites: not
-  reproduced; Caddy terminates TLS and Authentik forward auth is kept. Revisit if wanted.
+- Traefik middlewares: crowdsec bouncer and rate-limit are reproduced by `modules/apps/security.nix`
+  (nftables bouncer, caddy-ratelimit), forward auth and strip-auth-headers by `lib.nix`; the unused
+  `rate-limit-auth` and `lan-only` middlewares are not.
 - Cluster maintenance cronjobs without a port yet (inline scripts, not part of the five
   reaper jobs): lidarr-maintenance (downloads a script from GitHub at run time),
   lidarr-search-sniper, recycle-bin-prune, beets-import (suspended), restore-drill,

@@ -60,7 +60,7 @@ Not in the file: the ZFS tank key (`/etc/zfs/keys/tank.key`, a local root-only f
 | `notesnook` | NOTESNOOK_API_SECRET, NOTESNOOK_GARAGE_ACCESS_KEY, _SECRET_KEY, _RPC_SECRET, _ADMIN_TOKEN, SMTP_HOST/PORT/USERNAME/PASSWORD | notesnook sync/identity/sse/monograph (`notesnook-*.env`), garage (`notesnook-garage.toml`) |
 | `vaultwarden` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM, BITWARDEN_INSTALLATION_ID/KEY; VAULTWARDEN_DB_PASSWORD, VAULTWARDEN_SSO_CLIENT_ID, VAULTWARDEN_SSO_CLIENT_SECRET, VAULTWARDEN_ADMIN_TOKEN | vaultwarden (`vaultwarden.env`); VAULTWARDEN_DB_PASSWORD also sets the postgres role (secret file, owner postgres) |
 | `authentik` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM; AUTHENTIK_SECRET_KEY, AUTHENTIK_DB_PASSWORD | authentik server + worker (`authentik.env`); AUTHENTIK_DB_PASSWORD also sets the postgres role |
-| `immich-config`, `immich-api` | IMMICH_CONFIG_JSON, IMMICH_API_KEY | none yet (exported for the later Immich config step) |
+| `immich-config`, `immich-api` | IMMICH_CONFIG_JSON, IMMICH_API_KEY | Immich OAuth client secret (extracted from the JSON at start, `immich.nix`); the API key is read by `scripts/smoke-test.sh` |
 | `files` | FILES_OIDC_CLIENT_SECRET | SFTPGo OIDC, only when wired (`files.nix`) |
 
 ## Keys added after the export (2026-12-09)

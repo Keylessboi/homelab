@@ -18,9 +18,12 @@ let
     AUTHENTIK_POSTGRESQL__PORT = "5432";
     AUTHENTIK_POSTGRESQL__NAME = "authentik";
     AUTHENTIK_POSTGRESQL__USER = "authentik";
-    # Assumed STARTTLS submission (port 587); verify against the old cluster.
+    # STARTTLS submission (port 587), verified against the old cluster's pod env.
     AUTHENTIK_EMAIL__USE_TLS = "true";
     AUTHENTIK_EMAIL__TIMEOUT = "30";
+    # Explicit, as in the old cluster (no telemetry, no TLS wrapper mode).
+    AUTHENTIK_EMAIL__USE_SSL = "false";
+    AUTHENTIK_ERROR_REPORTING__ENABLED = "false";
   };
   unitCommon = {
     after = [ "postgresql-passwords.service" ];

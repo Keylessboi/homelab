@@ -135,8 +135,35 @@ in
             labels.type = "syslog";
           }
         ];
+        # The hub's crowdsecurity/http-generic-bf (capacity 5) bans after a handful of auth
+        # failures; the old cluster replaced it with a looser copy (capacity 75, see the scenario
+        # below), because mobile clients and app logins with a stale password retry in bursts.
+        # The hub scenario stays loaded but only simulates (alert, no decision).
+        simulation = {
+          simulation = false;
+          exclusions = [ "crowdsecurity/http-generic-bf" ];
+        };
         # Ported custom scenarios (old crowdsec-scenarios ConfigMap).
         scenarios = [
+          {
+            type = "leaky";
+            name = "custom/http-generic-bf-loose";
+            description = "Detect generic http brute force (loose: capacity 75 instead of the hub's 5)";
+            filter = "evt.Meta.service == 'http' && evt.Meta.sub_type == 'auth_fail'";
+            groupby = "evt.Meta.source_ip";
+            capacity = 75;
+            leakspeed = "10s";
+            blackhole = "1m";
+            labels = {
+              confidence = 3;
+              spoofable = 0;
+              classification = [ "attack.T1110" ];
+              behavior = "http:bruteforce";
+              label = "HTTP Bruteforce";
+              service = "http";
+              remediation = true;
+            };
+          }
           {
             type = "leaky";
             name = "custom/http-generic-401-bf";

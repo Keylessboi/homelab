@@ -122,3 +122,45 @@ originals exist), the vchord extension version against the CNPG one, Notesnook G
 Boot caveat: while both pools are called `tank` on disk, `boot.zfs.extraPools = [ "tank" ]` is
 ambiguous after a reboot. Either unplug the old disk, or run `CONFIRM=1 ... --step
 rename-old-pool` once (a read-write import and export that only rewrites labels).
+
+## Migration parity: where each app's configuration lives
+
+A restored database is not a restored app. On the old cluster part of every app's behaviour was NOT
+in its database: ConfigMaps and Secrets mounted as files (Immich `immich.json`, Notesnook Garage
+`garage.toml`), `envFrom` ConfigMaps (Notesnook `notesnook-env`), inline pod env, init-container
+scripts that rewrote config files (qBittorrent, slskd), and Authentik wiring. The cutover restored all
+databases and still lost Immich's "Sign in with Authentik" and Notesnook's `DISABLE_SIGNUPS`. For a
+future migration (or a rebuild from backup), restore or declare ALL of the columns below, then run
+`scripts/check-parity.sh` (static, also in CI) and `scripts/smoke-test.sh --only parity` (live).
+
+| App | In the database / state dir (restored with the data) | In files or env on the old cluster (must be declared) | Where it is declared now |
+|---|---|---|---|
+| Immich | users, albums, assets, API keys | `immich.json` from Secret `immich-config` via `IMMICH_CONFIG_FILE`: OAuth (Authentik), integrity checks; DB/Redis env | `services.immich.settings` (`oauth`, `integrityChecks`) in `immich.nix`; client secret from sops `immich-config/IMMICH_CONFIG_JSON` |
+| Vaultwarden | vault, users, orgs | `SSO_*`, `SMTP_*`, `PUSH_*`, `SIGNUPS_ALLOWED`, `DOMAIN`, `DATABASE_URL` (pod env + Secrets `vaultwarden-oidc`, `smtp`, `vaultwarden-admin`) | `vaultwarden.nix` (`environment` + `vaultwarden.env` template). The old pod had no `ADMIN_TOKEN`; the admin panel is new and token-protected |
+| Authentik | providers, applications, flows, policies, brands, outposts, users, email stage, tokens | env only: `AUTHENTIK_SECRET_KEY` (must be identical), DB, SMTP host/port/TLS, error reporting off; no blueprints, media or templates were mounted | `authentik.nix`. Provider redirect URIs live in the DB and carry the hostnames, which did not change |
+| Notesnook | Mongo `notesnook` + `identity`; Garage metadata (bucket, keys, CORS rules) and data; identity signing keys | ConfigMap `notesnook-env` (`DISABLE_SIGNUPS`, `INSTANCE_NAME`, `*_PUBLIC_URL`, hosts/ports), ConfigMap `notesnook-garage` (`garage.toml`), Secret `notesnook` | `notesnook.nix` (`peers`, `appEnv`, templates). Garage region is `garage` on both Garage and the sync server now (it was `us-east-1` on both before; they only have to agree) |
+| Navidrome | users, playlists, stars, library root `/music` | `ND_*` env: reverse-proxy auth header and whitelist, Last.fm, scan schedule, session timeout, sharing, purge mode; outbound HTTP proxy (gluetun) | `navidrome.nix` (`settings` + `navidrome.env`). The outbound VPN proxy is NOT reproduced (egress is direct) |
+| qui | users, instances, OIDC login state | `QUI__OIDC_*` env + Secret `qui-oidc`; `config.toml` (session secret) lives in the data dir | `qui.nix`; `config.toml` restored with `/srv/apps/qui` |
+| qBittorrent | resume data, categories (`categories.json`) | `qBittorrent.conf` was rewritten at every pod start by an init container (queue limits, interface, AutoRun hook, proxy off); WebUI password | `qbittorrent.nix` (sops template). tun0 binding and the AutoRun hook are replaced by the VPN namespace |
+| slskd | transfer DB, share cache | `slskd.yml` was rendered at every pod start (API key, share cache, connection timeouts); Soulseek and API credentials | `slskd.nix` (`settings`, `slskd.env`) |
+| cellarr (+ sidecar, lidarr-downloader) | everything (SQLite, sidecar `/config`, plugin) | `CELLARR_*` env, sidecar API key, `LIDARR_API_KEY` shared with Octo, reapers, lidarr-downloader | `cellarr.nix`; keys from sops |
+| Octo (+ octo-sonic, yt-dlp shim, bgutil) | `/app/config` (settings.json, history, playlists) | `Subsonic__*`, `Soulseek__*`, `Lidarr__*`, `LastFm__*`, `Notifications__*` env | `octo.nix` |
+| beets | `library.blb` | `config.yaml` + `chroma.yaml` from ConfigMap `beets-config-file` (the old setup catalogued the library in place: no copy/move/write) | `beets.nix` runs a different job (inbox import with move/write); the old file is kept at `/tank/apps/beets/config.yaml`, not active. Owner decision pending |
+| CrowdSec | decisions DB (not migrated) | ConfigMaps: custom scenarios (loose `http-generic-bf`, 401/403 POST brute force), owner-IP whitelist parser, acquisition, `config.yaml.local`; bouncer key | `security.nix`; owner WAN addresses must be set privately (`homelab.security.whitelistIps`) |
+| Caddy (was Traefik) | ACME account and certificates | middlewares: crowdsec bouncer, rate-limit 100/s burst 200, Authentik forward-auth, strip-auth-headers on the Subsonic bypass paths | `lib.nix`, `security.nix`, per-app vhosts |
+| SFTPGo | users, folders | none (new). The old Nextcloud logged in through Authentik | `files.nix`; OIDC not wired yet (needs an Authentik provider and `files/FILES_OIDC_CLIENT_SECRET`) |
+| FlareSolverr | none | `LOG_LEVEL=info`, `TZ` | `flaresolverr.nix` |
+
+Authentik providers that outlived their apps (Nextcloud, Memos, Pelican, PeerTube, Bookdl OAuth
+providers; proxy providers for retired hosts) are still attached to the embedded outpost: removal
+candidates, listed by `smoke-test.sh --only parity` (`authentik.stale`), never removed automatically.
+
+Rules for the next migration:
+
+1. For every pod, diff its env, `envFrom`, mounted ConfigMaps/Secrets and init-container scripts
+   against the new module (`kubectl get deploy -o json`, list keys of Secrets by name only). Anything
+   not in a PVC is config that must be declared.
+2. Secrets exported to `secrets/secrets.yaml` must have a consumer: `scripts/check-parity.sh` fails
+   on an unconsumed key, which is how an unwired export shows up.
+3. Add an assertion for every new SSO or behaviour-defining setting to `scripts/check-parity.sh` and a
+   live check to `sec_parity` in `scripts/smoke-test.sh`.

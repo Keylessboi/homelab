@@ -11,7 +11,7 @@ Run on the server, as root, from the repo checkout (see `docs/install.md` for wh
 ```
 sudo scripts/smoke-test.sh                       # everything except the kill-switch test
 sudo scripts/smoke-test.sh --vpn-killswitch      # also takes the VPN link down for ~1 minute
-sudo scripts/smoke-test.sh --only sys,net        # sections: sys net apps vpn timers backup
+sudo scripts/smoke-test.sh --only sys,net        # sections: sys net apps vpn timers backup gaming parity
 sudo scripts/smoke-test.sh --report /root/x.md   # report path (default /root/smoke-test-<date>.md)
 ```
 
@@ -27,6 +27,18 @@ What the levels mean:
   carry `TODO` in the detail). Read each one; some are expected early on (no scrub yet, no
   attachments, Tailscale not logged in).
 - SKIP: opt-in check not run.
+
+### Migration parity (`--only parity`, `scripts/check-parity.sh`)
+
+Config that lived outside the databases on the old cluster (see "Migration parity" in
+`docs/migration-data-map.md`). `scripts/check-parity.sh` is the static half (no server needed, runs in CI):
+it evaluates the configuration and asserts the declared SSO/env/scenario settings and that every key in
+`secrets/secrets.yaml` has a consumer. `--only parity` is the live half: Immich `/api/server/features`
+`oauth=true`, Vaultwarden `ssoEnabled`, qui OIDC enabled, and for each of them that starting the login
+reaches Authentik's authentication flow (no "Redirect URI Error"); Navidrome's reverse-proxy header
+login; Notesnook sign-ups disabled and Garage CORS; Authentik forward-auth providers on the outpost and
+OIDC redirect URIs on the current hostnames, plus a WARN listing providers of retired apps; SFTPGo OIDC
+(WARN until wired); CrowdSec custom scenario and owner whitelist.
 
 ### Safety properties
 

@@ -49,6 +49,8 @@ in
       # then set homelab.music.opus.remapPending = false.
       Scanner.PurgeMissing =
         if config.homelab.music.migration.active || config.homelab.music.opus.remapPending then "never" else "full";
+      # Old cluster env ND_DEVOFFSETOPTIMIZE: effectively disables the offset-paging optimisation.
+      DevOffsetOptimize = 1073741824;
       SessionTimeout = "720h";
       EnableSharing = true;
       ReverseProxyWhitelist = "127.0.0.1/32";

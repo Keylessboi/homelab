@@ -37,6 +37,9 @@
       soulseek = {
         listen_port = 6874;
         description = "slskd";
+        # From the old slskd.yml (the owner's pre-k8s timeouts): inactivity 10x the default keeps
+        # slow peers and distributed-network parent connections from being dropped early.
+        connection.timeout = { connect = 10000; inactivity = 150000; };
       };
       web.port = 5030;
       # Sharing the library is the usual Soulseek etiquette. Empty while the music migration is
