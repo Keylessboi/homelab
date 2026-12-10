@@ -17,7 +17,7 @@ td.n,th.n{text-align:right;white-space:nowrap}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 label{display:block;margin:8px 0 2px}textarea,select,button{width:100%;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-top:10px;cursor:pointer}
-.c{border-top:1px solid var(--line);padding:6px 0}.tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:8px}
+.c{border-top:1px solid var(--line);padding:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:8px}
 .btn{display:block;text-align:center;text-decoration:none;background:var(--ac);color:#fff;padding:8px;border-radius:6px;margin:8px 0}
 .wide{grid-column:1/-1}
 </style></head><body>
@@ -77,7 +77,7 @@ function render(d){
   if(!sel.options.length)for(const a of d.apps)sel.add(new Option(a,a));
   const cl=d.complaints.map(c=>{const b=el("div",null,"c"),h=el("div");
     h.append(el("span",c.status,"tag "+(c.status==="open"?"warn":c.status==="resolved"?"ok":"mut")),el("span"," "+c.app+" / "+c.severity+" - "+c.submitter+" - "+c.ts,"mut"));
-    b.append(h,el("div",c.text));if(c.note)b.append(el("div","Note: "+c.note,"mut"));return b});
+    b.append(h,el("div",c.text));for(const n of c.notes||[])b.append(el("div","Note: "+n.text,"mut"));if(c.note)b.append(el("div","Resolution: "+c.note,"mut"));return b});
   fill($("cl"),cl.length?cl:[el("div","None yet.","mut")]);
 }
 let timer=null,busy=false;

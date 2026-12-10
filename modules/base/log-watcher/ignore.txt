@@ -1,0 +1,38 @@
+# Log watcher ignore list: one Python regex per line, searched in "<unit>: <message>" (for a unit
+# that failed or restarts repeatedly: "<unit>: failed" / "<unit>: restarted repeatedly").
+# Add a line only when you know the message is harmless noise, with the reason in a comment.
+# Per-host additions without editing this file: homelab.logWatcher.ignore (Nix option).
+# Test a change: sudo homelab-log-watcher --dry-run --since -3h
+
+# Caddy logs every proxied request that fails (upstream restarting, scanners hitting a host) at
+# level error. A really dead upstream shows up as a failed unit or restart loop instead.
+^caddy\.service: .*"logger":"http\.log\.error
+
+# podman's DNS answering an AAAA/unknown lookup with an empty response; constant and harmless.
+^aardvark-dns: \d+ dns request got empty response
+
+# systemd --user for travis complains about duplicate D-Bus service files in the system path.
+^user@\d+\.service: Ignoring duplicate name
+
+# Probe from scripts/smoke-test.sh (a share id that cannot exist) and a Navidrome bug: the web UI's
+# song list sorted by id fails in the upstream SQL ("ambiguous column name: id"), not fixable here.
+^navidrome\.service: .*msg="Share not found".*id=doesnotexist
+^navidrome\.service: .*msg="SQL: `SELECT media_file\.\*.*ambiguous column name: id
+^navidrome\.service: .*msg="HTTP: GET [^"]*/api/song\?.*httpStatus=500
+
+# Notesnook identity: a client presenting an expired or invalid token (IdentityServer logs it as fail:).
+^podman-notesnook-identity\.service: fail: IdentityServer4\.Validation\.TokenValidator
+
+# Octo / yt-dlp shim: content-level failures (a video that is unavailable, a Soulseek peer that does not
+# answer) are expected and not something a config change can fix. A dead Octo shows as a failed unit.
+^podman-octo\.service: .*(Download failed for|Acquisition failed for|Lidarr track heart failed)
+^podman-octo-yt-dlp-shim\.service: .*WARNING yt-dlp exit
+
+# immich-machine-learning logs this once on every start; the service works.
+^immich-machine-learning\.service: .*ERROR\s+Control server error: \[Errno 1\] Operation not
+
+# CrowdSec starts before Caddy has created a new vhost's access log; it retries by itself.
+^crowdsec\.service: .*Error setting up tail for file /var/log/caddy/access-
+
+# Kernel: the SAS HBA firmware tag mode notice is logged at error level on every boot.
+^kernel: mpt\dsas_cm\d: overriding NVDATA EEDPTagMode

@@ -18,7 +18,7 @@ podman containers by CPU and memory) plus a complaint form.
   (default `authentik Admins`), else 403. Both Caddy and the backend must pass.
 - Complaints: `POST /api/complaints` (JSON, Origin or Referer must be the dash host, 10 per user per
   hour, 2000 chars, body 8 KiB, log capped at 5 MiB). One JSON line per complaint in
-  `/var/lib/homelab-dashboard/complaints.jsonl`; resolutions are appended as `event: update` lines.
+  `/var/lib/homelab-dashboard/complaints.jsonl`; resolutions are appended as `event: update` lines and notes as `event: note` lines (older readers ignore them).
 
 ## Authentik side (manual, one time)
 Every protected host has its own proxy provider on the embedded outpost, so `dash.<domain>` is not
@@ -35,6 +35,10 @@ covered until you add one (before that the outpost answers 404 for the host and 
 sudo homelab-complaints list [--open] [--json]
 sudo homelab-complaints resolve <id> "<note>"
 sudo homelab-complaints wontfix <id> "<note>"
+sudo homelab-complaints note <id> "<text>"        # adds a note, status unchanged
+sudo homelab-complaints add --source log-watcher --app <app> --severity annoying|broken|urgent "<text>"   # prints the id
 ```
+Complaints filed by tools carry `source` (and `submitter` = source), e.g. `log-watcher` (see `docs/log-watcher.md`).
+`note` lines are shown on the dashboard under the complaint as "Note:", the resolution as "Resolution:".
 The CLI only appends under a file lock and never rewrites or creates the file. An id prefix is enough
 if it is unique. See the "Complaints" section of `CLAUDE.md` for the review routine.

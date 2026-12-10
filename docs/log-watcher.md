@@ -1,0 +1,79 @@
+# Log watcher and automatic diagnosis-and-fix
+
+Everything already logs to journald (native units, and podman containers through the journald log
+driver). No Loki or agent: a timer reads only the NEW journal entries every few minutes, files an
+issue for what looks really broken, and (optionally) lets headless Claude diagnose and fix it.
+Code: `modules/base/log-watcher.nix`, `modules/base/log-watcher/{watcher.py,autofix.py,
+autofix-prompt.md,ignore.txt}`.
+
+```
+journald --(cursor)--> homelab-log-watcher (timer, 3 min) --> dashboard issue (source log-watcher) + ntfy
+                                              |
+                                              +--> queue --> homelab-autofix (oneshot, travis) --> claude -p
+                                                    worktree -> fix -> push to master -> GitOps deploys
+                                                    note/resolve on the issue
+```
+
+## Detection
+Per run, state in `/var/lib/homelab-log-watcher/state.json` (journal cursor, fingerprints, NRestarts):
+- **Failed units**: `systemctl list-units --failed`.
+- **Application errors** in the new entries. podman tags EVERY container stderr line as priority `err`,
+  so for containers the app's own level decides: JSON `level`/`severity` fields (a JSON line with
+  a level field is judged by it alone), `level=error`, `[ERROR]`, a standalone `ERROR`/`FATAL`/`CRITICAL`/
+  `PANIC`, `panic:`, `Traceback`, .NET `fail:`/`crit:`, `Unhandled exception`, klog `E1210 ...`. For
+  native (non-container) units priority <= err counts too. Lines of PID 1 (`init.scope`) are skipped.
+- **Restart loops**: a service whose `NRestarts` grew by 3 or more since the previous run.
+- **Fingerprint** = unit + message with numbers, ids, uuids, hashes and timestamps replaced. One issue
+  per fingerprint per 12 h. At most 5 new issues per run (the rest become one "N more distinct problems").
+- **Ignore list**: `modules/base/log-watcher/ignore.txt` (regexes searched in `<unit>: <message>`, each
+  with its reason) plus `homelab.logWatcher.ignore`. Seeded from the real journal of the cutover
+  week; normal operation yields no issues.
+- Sample lines are redacted (passwords, tokens, keys, long opaque strings, URL credentials).
+- First run only records the journal tail (no backlog flood). Cost of a run: about 0.3 s CPU for
+  20k entries (`Nice 15`, idle IO and CPU class, `MemoryMax 128M`, `--after-cursor`, at most 20000 entries).
+
+A new issue is filed with `homelab-complaints add --source log-watcher --app <app> --severity
+<annoying|broken> "..."` (failed units and restart loops are `broken`, log errors `annoying`), pushed
+to ntfy (the `octo/NTFY_URL` secret through the sops template `log-watcher-ntfy.conf`, passed to curl as
+a config file: the URL is never in a command line or log) and queued for auto-fix.
+
+## Auto-fix (`homelab-autofix`)
+Started by the watcher when the queue is not empty (never on a schedule). As user `travis`:
+1. Guards: one run at a time (flock), `homelab.logWatcher.autofix.maxRunsPerDay` (6) per UTC day, a
+   fingerprint is abandoned after 2 failed attempts (a note says so), 20 min timeout per run, a
+   budget cap per run, issues from `homelab-autofix` / `homelab-log-watcher` units are never auto-fixed.
+2. `git worktree add --detach /var/lib/homelab-autofix/wt-<id> origin/master` of the clone in
+   `/etc/nixos/homelab`, so the clone's working tree (which GitOps requires clean) is never touched.
+3. `claude -p --permission-mode auto --permission-prompts none --output-format stream-json --model opus`
+   with the prompt `autofix-prompt.md`: read `CLAUDE.md` first, diagnose (journalctl, systemctl,
+   podman), runtime fix with sudo where needed, config fix committed in the worktree with
+   `Keylessboi` identity and a `Co-Authored-By: Claude Opus 5.5` line, pushed to `origin master`
+   (deploy key), verify, then `homelab-complaints note` and `resolve`. If unsure or risky it only
+   writes the diagnosis and leaves the issue open. No force push, no history rewrite, no music
+   migration, no secrets, no destructive disk/ZFS work.
+4. The transcript summary (assistant text, tool calls, result, cost) is in the journal:
+   `journalctl -u homelab-autofix`. If Claude did not close the issue the unit adds a note
+   (and counts a failed attempt for the fingerprint). The worktree is removed afterwards; unpushed
+   commits stay on a branch `autofix/<id>` in the clone.
+
+The push goes through GitOps (`modules/base/gitops.nix`): CI must pass, then the server deploys it
+within minutes. An auto-fix therefore never runs `nixos-rebuild`.
+
+## Options
+`homelab.logWatcher.{enable, interval (3min), ignore, dedupeHours, maxEntriesPerRun, restartThreshold,
+journal.maxUse (2G), journal.retention (30day), autofix.{enable, maxRunsPerDay, maxFailuresPerIssue,
+timeoutMinutes, model, maxBudgetUsd, repo}}`. The journal is persistent with `SystemMaxUse=2G`,
+`MaxRetentionSec=30day`, so there is history for the watcher, the dashboard and Claude.
+
+## Operating it
+```bash
+sudo homelab-log-watcher --dry-run                  # what would be filed right now (changes nothing)
+sudo homelab-log-watcher --dry-run --since -24h     # tune the ignore list against a window
+sudo systemctl start homelab-log-watcher            # one real run now
+journalctl -u homelab-log-watcher -u homelab-autofix --since -1d
+ls /var/lib/homelab-autofix/queue                   # issues waiting for auto-fix
+sudo homelab-complaints list --open
+homelab-autofix --id <issue-id> --unit <unit> --no-push   # diagnose only, by hand (test)
+```
+Disable the auto-fix: `homelab.logWatcher.autofix.enable = false` (issues are still filed).
+A known-harmless message: add a regex with a comment to `ignore.txt`.

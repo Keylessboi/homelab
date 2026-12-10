@@ -38,6 +38,7 @@ declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with s
 | cellarr (music manager) | `lidarr.` | `modules/apps/music/cellarr.nix` |
 | Octo + octo-sonic | `octo.` | `modules/apps/music/octo.nix` |
 | Dashboard + complaint form (admins only) | `dash.` | `modules/apps/dashboard.nix` |
+| Log watcher + Claude auto-fix (journald -> dashboard issues, ntfy) | timer, no web UI | `modules/base/log-watcher.nix` |
 | qui (qBittorrent UI) | `qui.` | `modules/apps/music/qui.nix` |
 | qBittorrent, slskd | VPN namespace only (AirVPN WireGuard, kill switch) | `modules/apps/music/{qbittorrent,slskd,vpn}.nix` |
 | beets, FlareSolverr, yt-dlp shim + bgutil | internal | `modules/apps/music/` |
@@ -69,6 +70,7 @@ CI (`.github/workflows/check.yml`) evaluates both flake configurations and build
 - `docs/storage.md`: pools, datasets, hot/bulk placement, L2ARC
 - `docs/migration-data-map.md`: where each app's data came from in the k3s era
 - `docs/testing.md`: the automated and manual test checklist
+- `docs/log-watcher.md`: journald log watcher, issues, automatic Claude diagnosis and fix
 - `docs/backlog.md`: known follow-ups
 - `CLAUDE.md`: instructions for Claude running on the server (health reviews and fixes)
 - `scripts/restore-after-install.sh`: the restore run used for the 2026-12-10 cutover

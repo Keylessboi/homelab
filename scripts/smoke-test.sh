@@ -764,6 +764,20 @@ killswitch() {
 # ============================================================================ TIMERS
 sec_timers() {
   hdr "Retention and self-healing timers (modules/apps/music/reapers.nix, retention.nix, beets.nix)"
+  # log watcher + auto-fix (modules/base/log-watcher.nix, docs/log-watcher.md)
+  timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
+  if systemctl cat homelab-autofix.service >/dev/null 2>&1; then
+    local ar; ar=$(sd homelab-autofix.service Result)
+    pass logwatcher.autofix "homelab-autofix.service present (last result ${ar:-never run}; queue: $(ls /var/lib/homelab-autofix/queue 2>/dev/null | wc -l) waiting)"
+  else
+    warn logwatcher.autofix "homelab-autofix.service not defined (homelab.logWatcher.autofix.enable = false?)"
+  fi
+  if [[ -d /var/log/journal/$(cat /etc/machine-id 2>/dev/null) ]]; then
+    pass logwatcher.journal "journald is persistent: $(journalctl --disk-usage 2>/dev/null | sed 's/^Archived and active journals take up //; s/ in the file system.*//') on disk, $(journalctl --list-boots --no-pager 2>/dev/null | wc -l) boot(s) of history"
+  else
+    fail logwatcher.journal "journald is not persistent (no /var/log/journal): agents have no history after a reboot"
+  fi
+  [[ -f /var/lib/homelab-log-watcher/state.json ]] && pass logwatcher.state "watcher state present (cursor kept between runs)" || warn logwatcher.state "no watcher state yet (first run baselines the journal)"
   timer_check timer.seed-reaper seed-reaper 100800                 # daily 05:40
   timer_check timer.soulseek-cleanup soulseek-cleanup 100800       # daily 04:30
   timer_check timer.qbit-stalled-reaper qbit-stalled-reaper 3600   # every 15 min

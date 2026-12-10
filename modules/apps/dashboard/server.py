@@ -289,7 +289,11 @@ def load_complaints():
                 continue
             if not isinstance(r, dict) or "id" not in r:
                 continue
-            if r.get("event") == "update":
+            if r.get("event") == "note":
+                c = items.get(r["id"])
+                if c:
+                    c.setdefault("notes", []).append({"ts": r.get("ts"), "text": r.get("note", "")})
+            elif r.get("event") == "update":
                 c = items.get(r["id"])
                 if c:
                     c["status"] = r.get("status", c["status"])

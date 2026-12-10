@@ -14,5 +14,6 @@
     ./tailscale.nix
     ./caddy.nix
     ./monitoring.nix
+    ./log-watcher.nix
   ];
 }
