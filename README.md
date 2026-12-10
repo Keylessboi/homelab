@@ -1,0 +1,63 @@
+# homelab
+
+NixOS configuration for **awesomemediaserver**, the home production server.
+k3s is retired: every app runs as a native NixOS service or a podman container,
+declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with sops.
+
+## At a glance
+
+| What | Where |
+|---|---|
+| Host | awesomemediaserver, LAN `192.168.1.67` and `192.168.1.240` (static, systemd-networkd) |
+| OS disk | NVMe: `/boot` (vfat), L2ARC partition for `tank`, and LUKS `cryptroot` (unlocked by the TPM) holding ZFS pool `rpool`; see `hosts/awesomemediaserver/disko.nix` |
+| Data pool | `tank`: encrypted ZFS on the HDDs, mounted at `/tank`; key at `/etc/zfs/keys/tank.key` |
+| Reverse proxy | Caddy, with CrowdSec and per-host rate limits (`modules/apps/security.nix`) |
+| Secrets | sops-nix; host age key at `/var/lib/sops-nix/key.txt` |
+| Remote unlock | If the TPM refuses, SSH to the initrd: `ssh -p 2222 root@192.168.1.67`, then `systemd-tty-ask-password-agent --query` |
+
+## Apps (all on `*.sandstorm.chat`)
+
+| App | Host | Module |
+|---|---|---|
+| Authentik (SSO) | `authentik.` | `modules/apps/authentik.nix` |
+| Vaultwarden | `vaultwarden.` | `modules/apps/vaultwarden.nix` |
+| Immich | `immich.` | `modules/apps/immich.nix` |
+| Notesnook (sync server) | `notesnook-{api,auth,events,mono,files}.` | `modules/apps/notesnook.nix` |
+| SFTPGo / WebDAV (replaces Nextcloud) | `files.` | `modules/apps/files.nix` |
+| Navidrome | `navidrome.` | `modules/apps/music/navidrome.nix` |
+| cellarr (music manager) | `lidarr.` | `modules/apps/music/cellarr.nix` |
+| Octo + octo-sonic | `octo.` | `modules/apps/music/octo.nix` |
+| qui (qBittorrent UI) | `qui.` | `modules/apps/music/qui.nix` |
+| qBittorrent, slskd | VPN namespace only (AirVPN WireGuard, kill switch) | `modules/apps/music/{qbittorrent,slskd,vpn}.nix` |
+| beets, FlareSolverr, yt-dlp shim + bgutil | internal | `modules/apps/music/` |
+
+Shared Postgres (Immich, Vaultwarden, Authentik): `modules/apps/postgres.nix`.
+Retention rules: Soulseek downloads are deleted after import; music torrents are
+removed 14 days after import (`modules/apps/music/{reapers,retention}.nix`).
+Retired apps and why are listed in `docs/retired.md`.
+
+## Day-to-day
+
+```bash
+# apply a change (on the server, from a checkout of this repo)
+sudo nixos-rebuild switch --flake path:.#awesomemediaserver
+
+# health check of everything (writes a report to /root/smoke-test-<date>.md)
+sudo scripts/smoke-test.sh --report
+sudo scripts/smoke-test.sh --only vpn --vpn-killswitch
+
+# edit a secret
+sops secrets/secrets.yaml
+```
+
+CI (`.github/workflows/check.yml`) evaluates both flake configurations and builds Caddy on every push.
+
+## Docs
+
+- `docs/install.md`: fresh install and the headless (nixos-anywhere) path
+- `docs/storage.md`: pools, datasets, hot/bulk placement, L2ARC
+- `docs/migration-data-map.md`: where each app's data came from in the k3s era
+- `docs/testing.md`: the automated and manual test checklist
+- `docs/backlog.md`: known follow-ups
+- `CLAUDE.md`: instructions for Claude running on the server (health reviews and fixes)
+- `scripts/restore-after-install.sh`: the restore run used for the 2026-12-10 cutover
