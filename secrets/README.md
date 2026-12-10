@@ -46,41 +46,30 @@ Not in the file: the ZFS tank key (`/etc/zfs/keys/tank.key`, a local root-only f
 
 | Group | Keys | Consumer (rendered file) |
 |---|---|---|
-| `airvpn` | AIRVPN_PRIVATE_KEY, AIRVPN_PRESHARED_KEY, AIRVPN_ADDRESSES; AIRVPN_WG_PUBLIC_KEY, AIRVPN_WG_ENDPOINT (add) | `vpnNamespaces.airvpn` (`airvpn.conf`: qBittorrent, slskd) |
-| `qbittorrent-webui` | QBITTORRENT_PASSWORD; QBITTORRENT_WEBUI_PBKDF2 (add) | qBittorrent (`qbittorrent.conf`, owner media), reapers |
+| `airvpn` | AIRVPN_PRIVATE_KEY, AIRVPN_PRESHARED_KEY, AIRVPN_ADDRESSES; AIRVPN_WG_PUBLIC_KEY, AIRVPN_WG_ENDPOINT | `vpnNamespaces.airvpn` (`airvpn.conf`: qBittorrent, slskd) |
+| `qbittorrent-webui` | QBITTORRENT_PASSWORD; QBITTORRENT_WEBUI_PBKDF2 | qBittorrent (`qbittorrent.conf`, owner media), reapers |
 | `lidarr-api` | LIDARR_API_KEY | cellarr (`cellarr.env`), `lidarr-downloader.env`, octo (`octo.env`), reapers (`reapers.env`) |
-| `cellarr-sidecar` | CELLARR_SIDECAR_KEY (add) | cellarr, cellarr-sidecar (`cellarr*.env`) |
-| `reapers` | PROTECTED_TRACKERS (add) | reaper timers (`reapers.env`) |
-| `slskd` | SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY; SOULSEEK_USERNAME, SOULSEEK_PASSWORD (add) | slskd (`slskd.env`, owner media); octo (SLSKD_USERNAME/PASSWORD) |
-| `octo` | NAVIDROME_USER, NAVIDROME_PASS, LASTFM_API_KEY; NTFY_URL (add) | octo (`octo.env`) |
+| `cellarr-sidecar` | CELLARR_SIDECAR_KEY | cellarr, cellarr-sidecar (`cellarr*.env`) |
+| `reapers` | PROTECTED_TRACKERS | reaper timers (`reapers.env`) |
+| `slskd` | SLSKD_USERNAME, SLSKD_PASSWORD (Soulseek login), SLSKD_API_KEY, SLSKD_WEB_USERNAME, SLSKD_WEB_PASSWORD | slskd (`slskd.env`, owner media); octo (SLSKD_WEB_*) |
+| `octo` | NAVIDROME_USER, NAVIDROME_PASS, LASTFM_API_KEY; NTFY_URL | octo (`octo.env`) |
 | `navidrome-lastfm` | LASTFM_API_KEY, LASTFM_SHARED_SECRET | navidrome (`navidrome.env`) |
 | `qui-oidc` | QUI_OIDC_CLIENT_ID, QUI_OIDC_CLIENT_SECRET | qui (`qui.env`) |
 | `mam` | MAM_ID | seedboxapi (optional helper, disabled; `seedboxapi.env`) |
 | `crowdsec-bouncer-key` | CROWDSEC_BOUNCER_KEY | crowdsec firewall bouncer (secret file, root) |
 | `notesnook` | NOTESNOOK_API_SECRET, NOTESNOOK_GARAGE_ACCESS_KEY, _SECRET_KEY, _RPC_SECRET, _ADMIN_TOKEN, SMTP_HOST/PORT/USERNAME/PASSWORD | notesnook sync/identity/sse/monograph (`notesnook-*.env`), garage (`notesnook-garage.toml`) |
-| `vaultwarden` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM, BITWARDEN_INSTALLATION_ID/KEY; VAULTWARDEN_DB_PASSWORD, VAULTWARDEN_SSO_CLIENT_ID, VAULTWARDEN_SSO_CLIENT_SECRET, VAULTWARDEN_ADMIN_TOKEN (add) | vaultwarden (`vaultwarden.env`); VAULTWARDEN_DB_PASSWORD also sets the postgres role (secret file, owner postgres) |
-| `authentik` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM; AUTHENTIK_SECRET_KEY, AUTHENTIK_DB_PASSWORD (add) | authentik server + worker (`authentik.env`); AUTHENTIK_DB_PASSWORD also sets the postgres role |
+| `vaultwarden` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM, BITWARDEN_INSTALLATION_ID/KEY; VAULTWARDEN_DB_PASSWORD, VAULTWARDEN_SSO_CLIENT_ID, VAULTWARDEN_SSO_CLIENT_SECRET, VAULTWARDEN_ADMIN_TOKEN | vaultwarden (`vaultwarden.env`); VAULTWARDEN_DB_PASSWORD also sets the postgres role (secret file, owner postgres) |
+| `authentik` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM; AUTHENTIK_SECRET_KEY, AUTHENTIK_DB_PASSWORD | authentik server + worker (`authentik.env`); AUTHENTIK_DB_PASSWORD also sets the postgres role |
 | `immich-config`, `immich-api` | IMMICH_CONFIG_JSON, IMMICH_API_KEY | none yet (exported for the later Immich config step) |
-| `files` | FILES_OIDC_CLIENT_SECRET (add) | SFTPGo OIDC, only when wired (`files.nix`) |
+| `files` | FILES_OIDC_CLIENT_SECRET | SFTPGo OIDC, only when wired (`files.nix`) |
 
-## Keys not present in the export, to add with `sops secrets/secrets.yaml`
+## Keys added after the export (2026-12-09)
 
-Copy the value from the old cluster/host where one exists, otherwise generate it.
+Copied from the old cluster's plain configuration into sops on the server, never printed:
+`airvpn/AIRVPN_WG_PUBLIC_KEY` and `AIRVPN_WG_ENDPOINT` (gluetun's server list, server Aquila,
+port 1637), `qbittorrent-webui/QBITTORRENT_WEBUI_PBKDF2` (old qBittorrent.conf),
+`reapers/PROTECTED_TRACKERS` (old reaper CronJobs), `octo/NTFY_URL` (old Octo env),
+`slskd/SLSKD_WEB_USERNAME` and `SLSKD_WEB_PASSWORD` (Octo's old slskd login).
+`slskd/SLSKD_USERNAME`/`SLSKD_PASSWORD` are the Soulseek network login.
 
-- `airvpn`: AIRVPN_WG_PUBLIC_KEY, AIRVPN_WG_ENDPOINT (AirVPN server public key and `host:port`)
-- `qbittorrent-webui`: QBITTORRENT_WEBUI_PBKDF2 (the old `WebUI\Password_PBKDF2` value, `@ByteArray(salt:hash)`)
-- `reapers`: PROTECTED_TRACKERS (comma separated tracker domains)
-- `octo`: NTFY_URL
-- `slskd`: SOULSEEK_USERNAME, SOULSEEK_PASSWORD
-- `cellarr-sidecar`: CELLARR_SIDECAR_KEY (random; the old cluster has `lidarr/cellarr-sidecar`, verify it is the live one)
-- `vaultwarden`: VAULTWARDEN_DB_PASSWORD (old CNPG role password, URL-safe), VAULTWARDEN_SSO_CLIENT_ID,
-  VAULTWARDEN_SSO_CLIENT_SECRET, VAULTWARDEN_ADMIN_TOKEN (old values; if there was no admin token,
-  drop it from `vaultwarden.nix` and set DISABLE_ADMIN_TOKEN)
-- `authentik`: AUTHENTIK_DB_PASSWORD (old CNPG role password), AUTHENTIK_SECRET_KEY (MUST equal the old
-  cluster's value or the restored database is unreadable)
-- `files`: FILES_OIDC_CLIENT_SECRET (SFTPGo OIDC client secret; only when OIDC is wired)
-
-Several of these (the Vaultwarden/Authentik values and CELLARR_SIDECAR_KEY) do exist as
-Kubernetes Secrets; the export script reads them via `private/secrets-export-map.json`. Every
-key in the table above must exist in `secrets/secrets.yaml` or the unit that renders its template
-fails at activation with the missing key's name.
+Still to add when wired: `files/FILES_OIDC_CLIENT_SECRET` (SFTPGo OIDC, optional).

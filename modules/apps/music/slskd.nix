@@ -4,22 +4,23 @@
 # The web UI is not published on a public hostname (it never was); use the host port 5030.
 { config, lib, ... }:
 {
-  # Group slskd: SLSKD_USERNAME, SLSKD_PASSWORD, SLSKD_API_KEY (web UI/API login, exist) and
-  # SOULSEEK_USERNAME / SOULSEEK_PASSWORD (the Soulseek network login, added by hand).
+  # Group slskd: SLSKD_USERNAME / SLSKD_PASSWORD are the Soulseek network login (the old
+  # cluster secret slskd/username,password); SLSKD_WEB_USERNAME / SLSKD_WEB_PASSWORD are the
+  # web UI/API login Octo uses (copied from Octo's old settings); SLSKD_API_KEY.
   sops.secrets = lib.genAttrs [
     "slskd/SLSKD_USERNAME" "slskd/SLSKD_PASSWORD" "slskd/SLSKD_API_KEY"
-    "slskd/SOULSEEK_USERNAME" "slskd/SOULSEEK_PASSWORD"
+    "slskd/SLSKD_WEB_USERNAME" "slskd/SLSKD_WEB_PASSWORD"
   ] (_: { });
   sops.templates."slskd.env" = {
     owner = "media";
     group = "media";
     restartUnits = [ "slskd.service" ];
     content = ''
-      SLSKD_USERNAME=${config.sops.placeholder."slskd/SLSKD_USERNAME"}
-      SLSKD_PASSWORD=${config.sops.placeholder."slskd/SLSKD_PASSWORD"}
+      SLSKD_USERNAME=${config.sops.placeholder."slskd/SLSKD_WEB_USERNAME"}
+      SLSKD_PASSWORD=${config.sops.placeholder."slskd/SLSKD_WEB_PASSWORD"}
       SLSKD_API_KEY=${config.sops.placeholder."slskd/SLSKD_API_KEY"}
-      SLSKD_SLSK_USERNAME=${config.sops.placeholder."slskd/SOULSEEK_USERNAME"}
-      SLSKD_SLSK_PASSWORD=${config.sops.placeholder."slskd/SOULSEEK_PASSWORD"}
+      SLSKD_SLSK_USERNAME=${config.sops.placeholder."slskd/SLSKD_USERNAME"}
+      SLSKD_SLSK_PASSWORD=${config.sops.placeholder."slskd/SLSKD_PASSWORD"}
     '';
   };
 

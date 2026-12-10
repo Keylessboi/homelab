@@ -24,18 +24,18 @@ in
 {
   # Groups: octo (NAVIDROME_USER/NAVIDROME_PASS = the Navidrome admin Octo uses, LASTFM_API_KEY exist;
   # NTFY_URL added by hand), lidarr-api (LIDARR_API_KEY = the cellarr API key) and slskd
-  # (SLSKD_USERNAME/SLSKD_PASSWORD, the slskd login).
+  # (SLSKD_WEB_USERNAME/SLSKD_WEB_PASSWORD, the slskd web login).
   sops.secrets = lib.genAttrs [
     "octo/NAVIDROME_USER" "octo/NAVIDROME_PASS" "octo/LASTFM_API_KEY" "octo/NTFY_URL"
-    "slskd/SLSKD_USERNAME" "slskd/SLSKD_PASSWORD" "lidarr-api/LIDARR_API_KEY"
+    "slskd/SLSKD_WEB_USERNAME" "slskd/SLSKD_WEB_PASSWORD" "lidarr-api/LIDARR_API_KEY"
   ] (_: { });
   sops.templates."octo.env" = {
     restartUnits = [ "podman-octo.service" ];
     content = ''
       Subsonic__AdminUsername=${config.sops.placeholder."octo/NAVIDROME_USER"}
       Subsonic__AdminPassword=${config.sops.placeholder."octo/NAVIDROME_PASS"}
-      Soulseek__Username=${config.sops.placeholder."slskd/SLSKD_USERNAME"}
-      Soulseek__Password=${config.sops.placeholder."slskd/SLSKD_PASSWORD"}
+      Soulseek__Username=${config.sops.placeholder."slskd/SLSKD_WEB_USERNAME"}
+      Soulseek__Password=${config.sops.placeholder."slskd/SLSKD_WEB_PASSWORD"}
       Lidarr__ApiKey=${config.sops.placeholder."lidarr-api/LIDARR_API_KEY"}
       LastFm__ApiKey=${config.sops.placeholder."octo/LASTFM_API_KEY"}
       Notifications__NtfyUrl=${config.sops.placeholder."octo/NTFY_URL"}
