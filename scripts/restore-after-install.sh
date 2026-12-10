@@ -314,6 +314,10 @@ step_music_bind() {
   # 1. non-recursive bind of the media dataset = path to the REAL directory, always.
   run mkdir -p "$MEDIA_REAL"
   findmnt -rn -M "$MEDIA_REAL" >/dev/null || run mount --bind /tank/media "$MEDIA_REAL"
+  # / is a shared mount: without this the music overlay below propagates into $MEDIA_REAL too
+  # and hides the real directory. make-private first, then drop any propagated copy.
+  run mount --make-private "$MEDIA_REAL"
+  if findmnt -rn -M "$MUSIC_REAL" >/dev/null; then run umount "$MUSIC_REAL"; fi
   run install -d -o "$MEDIA_UID" -g "$MEDIA_GID" -m 0775 "$MUSIC_REAL"
   if [ "$DRY_RUN" != 1 ]; then
     [ "$(findmnt -rn -T "$MUSIC_REAL" -o SOURCE)" = "$(findmnt -rn -M /tank/media -o SOURCE)" ] || die "$MUSIC_REAL is not on tank/media"
@@ -595,7 +599,7 @@ restore_db() { # db role dumpfile
   grep -v 'EXTENSION' "$work/all.list" > "$work/noext.list"
   chmod 0644 "$work"/*.list
   # extensions first, as superuser (the dump's own CREATE EXTENSION entries are filtered out)
-  exts=$(grep ' EXTENSION - ' "$work/all.list" | sed 's/.* EXTENSION - //; s/ .*//; s/"//g' | sort -u)
+  exts=$(grep ' EXTENSION - ' "$work/all.list" | sed 's/.* EXTENSION - //; s/ .*//; s/"//g' | sort -u || true)
   for ext in $exts; do
     case " plpgsql pg_stat_statements ${SKIP_EXT:-} " in *" $ext "*) continue ;; esac
     log "extension $ext in $db"
@@ -701,7 +705,7 @@ step_notesnook_mongo() {
   for d in ${NOTESNOOK_DBS:-notesnook identity}; do nsargs+=("--nsInclude=$d.*"); done
   log "mongorestore ${nsargs[*]} (from the archive; only the app databases)"
   if mongo_exec sh -c 'command -v mongorestore' >/dev/null 2>&1; then
-    [ "$DRY_RUN" = 1 ] || mongo_exec mongorestore --quiet --archive --gzip --drop "${nsargs[@]}" < "$MONGO_ARCHIVE"
+    [ "$DRY_RUN" = 1 ] || podman exec -i notesnook-db mongorestore --quiet --archive --gzip --drop "${nsargs[@]}" < "$MONGO_ARCHIVE"
   else
     [ "$DRY_RUN" = 1 ] || podman run --rm -i --network notesnook "$(mongo_image)" mongorestore --quiet \
       --uri 'mongodb://notesnook-db:27017/?replicaSet=rs0' --archive --gzip --drop "${nsargs[@]}" < "$MONGO_ARCHIVE"
