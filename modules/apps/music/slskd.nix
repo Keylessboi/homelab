@@ -39,9 +39,12 @@
         description = "slskd";
       };
       web.port = 5030;
-      # Sharing the library is the usual Soulseek etiquette; adjust or empty it out.
+      # Sharing the library is the usual Soulseek etiquette. TEMPORARILY EMPTY until the music
+      # cutover: while the old library is bind-mounted read-only and still being rsynced, the share
+      # scan reads the whole tree and the web UI/API (port 5030) never comes up. Restore
+      # `directories = [ "/tank/media/library/music" ];` at the cutover.
       shares = {
-        directories = [ "/tank/media/library/music" ];
+        directories = [ ];
         filters = [ ];
       };
       flags.force_share_scan = false;
