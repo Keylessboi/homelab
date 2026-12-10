@@ -44,10 +44,9 @@ Layout check any time: `findmnt /tank/media/library/music` must be `oldtank/extr
    `systemctl start` them; verify navidrome sees the library (scan), slskd shows its shares, cellarr,
    octo and the reapers are active and `systemctl --failed` is empty. Run `scripts/smoke-test.sh`.
 
-Boot caveat: while the old pool still carries the name `tank` on disk, `boot.zfs.extraPools = [ "tank" ]`
-is ambiguous after a reboot (see docs/storage.md). Either the old pool has been renamed on disk
-(`restore-after-install.sh --step rename-old-pool`, `CONFIRM=1`) or the old disk is unplugged;
-`music-migration-mounts` imports by guid and does not care about the name.
+Boot note: the old pool was renamed on disk to `oldtank` before the install (2026-12-09, label
+verified with `zdb -l`), so `boot.zfs.extraPools = [ "tank" ]` is unambiguous. `music-migration-mounts`
+imports the old pool by guid and read-only anyway.
 
 ## Later, separate step: retire the old pool and mirror its disk into `tank`
 
