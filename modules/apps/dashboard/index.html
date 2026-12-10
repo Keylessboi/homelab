@@ -33,6 +33,8 @@ details{margin:2px 0 6px}summary{cursor:pointer}.sub{padding-left:12px}
 <section class="card"><h2>Disks</h2><div id="disks"></div></section>
 <section class="card"><h2>Top by CPU</h2><table id="tcpu"></table></section>
 <section class="card"><h2>Top by memory</h2><table id="tmem"></table></section>
+<section class="card"><h2>Top by disk I/O</h2><table id="tio"></table><div id="dio"></div>
+<div class="mut">Per-cgroup numbers come from io.stat: reads are attributed well, ZFS writes are issued by kernel threads and show up mostly in the per-disk lines.</div></section>
 <section class="card"><h2>Report a problem</h2>
 <form id="f"><label for="t">What is wrong</label><textarea id="t" maxlength="2000" required></textarea>
 <label for="a">Which app</label><select id="a"></select>
@@ -76,6 +78,9 @@ function render(d){
   fill($("disks"),dk);
   table($("tcpu"),d.top_cpu.map(p=>{const r=el("tr");r.append(el("td",p.name),el("td",p.kind,"mut"),el("td",p.cpu.toFixed(1)+" %","n"));return r}),"CPU (1 core=100%)");
   table($("tmem"),d.top_mem.map(p=>{const r=el("tr");r.append(el("td",p.name),el("td",p.kind,"mut"),el("td",gb(p.mem),"n"));return r}),"memory");
+  const ih=el("tr");ih.append(el("th","name"),el("th","dev"),el("th","read/s","n"),el("th","write/s","n"),el("th","IOPS","n"));
+  fill($("tio"),[ih,...d.top_io.map(p=>{const r=el("tr");r.append(el("td",p.name),el("td",p.dev||"","mut"),el("td",gb(p.rbps),"n"),el("td",gb(p.wbps),"n"),el("td",String(p.iops),"n"));return r})]);
+  fill($("dio"),d.disk_io.map(x=>row(x.name+" ("+x.class+")","r "+gb(x.rbps)+"/s  w "+gb(x.wbps)+"/s  "+x.iops+" IOPS  "+x.util+"% busy",x.util>80?"bad":x.util>50?"warn":"")));
   const sel=$("a");
   if(!sel.options.length)for(const a of d.apps)sel.add(new Option(a,a));
   const cl=d.complaints.map(c=>{const b=el("div",null,"c"),h=el("div");

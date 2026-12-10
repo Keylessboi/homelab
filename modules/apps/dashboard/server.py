@@ -113,13 +113,60 @@ def cg_entries():
             for k, kind, nm, p in out]
 
 
+dev_info = {}           # "maj:min" -> (name, class) for whole disks, None for others
+
+
+def dev_class(mm):
+    if mm not in dev_info:
+        info = None
+        try:
+            real = os.path.realpath("/sys/dev/block/" + mm)
+            nm = os.path.basename(real)
+            if os.path.isdir(real + "/queue") and re.match(r"(sd[a-z]+|nvme\d+n\d+|vd[a-z]+)$", nm):
+                rot = (rd(real + "/queue/rotational", "0") or "0").strip() == "1"
+                info = (nm, "hdd" if rot else "nvme" if nm.startswith("nvme") else "ssd")
+        except OSError:
+            pass
+        dev_info[mm] = info
+    return dev_info[mm]
+
+
+def cg_io(path):
+    """Sum io.stat over whole disks: [rbytes, wbytes, rios, wios] and bytes per device class."""
+    tot, cls = [0, 0, 0, 0], {}
+    for ln in (rd(path + "/io.stat", "") or "").splitlines():
+        p = ln.split()
+        di = dev_class(p[0]) if p else None
+        if not di:
+            continue
+        kv = dict(x.split("=") for x in p[1:] if "=" in x)
+        v = [int(kv.get(k, 0)) for k in ("rbytes", "wbytes", "rios", "wios")]
+        for i in range(4):
+            tot[i] += v[i]
+        cls[di[1]] = cls.get(di[1], 0) + v[0] + v[1]
+    return tot, cls
+
+
+def disk_stats():
+    """Per whole disk counters from /proc/diskstats: name -> (class, rsect, wsect, rios, wios, io_ms)."""
+    out = {}
+    for ln in (rd("/proc/diskstats", "") or "").splitlines():
+        p = ln.split()
+        if len(p) < 14:
+            continue
+        di = dev_class("%s:%s" % (p[0], p[1]))
+        if di:
+            out[di[0]] = (di[1], int(p[5]), int(p[9]), int(p[3]), int(p[7]), int(p[12]))
+    return out
+
+
 def sample():
     cg = {}
     for key, kind, name, p in cg_entries():
         u = cg_usage(p)
         if u is not None:
-            cg[key] = (u, kind, name, p)
-    return time.time(), read_cpu(), cg
+            cg[key] = (u, kind, name, p, cg_io(p))
+    return time.time(), read_cpu(), cg, disk_stats()
 
 
 def cached_slow(key, ttl, fn):
@@ -296,27 +343,40 @@ def disks():
 
 
 def compute():
-    t1, cpu1, cg1 = sample()
+    t1, cpu1, cg1, ds1 = sample()
     if prev["cpu"] is None or t1 - prev["t"] > STALE:
         time.sleep(0.4)
-        p_t, p_cpu, p_cg = t1, cpu1, cg1
-        t1, cpu1, cg1 = sample()
+        p_t, p_cpu, p_cg, p_ds = t1, cpu1, cg1, ds1
+        t1, cpu1, cg1, ds1 = sample()
     else:
-        p_t, p_cpu, p_cg = prev["t"], prev["cpu"], prev["cg"]
-    prev.update(t=t1, cpu=cpu1, cg=cg1)
+        p_t, p_cpu, p_cg, p_ds = prev["t"], prev["cpu"], prev["cg"], prev["ds"]
+    prev.update(t=t1, cpu=cpu1, cg=cg1, ds=ds1)
     dt = max(t1 - p_t, 0.001)
     dtot = cpu1[0] - p_cpu[0]
     cpu_pct = 100.0 * (1 - (cpu1[1] - p_cpu[1]) / dtot) if dtot > 0 else 0.0
     ncpu = os.cpu_count() or 1
     procs = []
-    for key, (u, kind, name, path) in cg1.items():
+    for key, (u, kind, name, path, (io, iocls)) in cg1.items():
         pc = p_cg.get(key)
+        pio = pc[4][0] if pc else io
         pct = 100.0 * max(u - pc[0], 0) / 1e6 / dt if pc else 0.0   # percent of one core
         mem = rd(path + "/memory.current")
         procs.append({"name": name, "kind": kind, "cpu": round(pct, 1),
-                      "mem": int(mem) if mem and mem.strip().isdigit() else 0})
+                      "mem": int(mem) if mem and mem.strip().isdigit() else 0,
+                      "rbps": max(io[0] - pio[0], 0) / dt, "wbps": max(io[1] - pio[1], 0) / dt,
+                      "iops": (max(io[2] - pio[2], 0) + max(io[3] - pio[3], 0)) / dt,
+                      "dev": max(iocls, key=iocls.get) if iocls else None})
     top_cpu = sorted(procs, key=lambda x: -x["cpu"])[:10]
     top_mem = sorted(procs, key=lambda x: -x["mem"])[:10]
+    top_io = sorted(procs, key=lambda x: -(x["rbps"] + x["wbps"]))[:10]
+    top_io = [dict(x, rbps=int(x["rbps"]), wbps=int(x["wbps"]), iops=round(x["iops"], 1))
+              for x in top_io if x["rbps"] + x["wbps"] > 0]
+    disk_io = []
+    for nm, v in ds1.items():
+        pv = p_ds.get(nm, v)
+        disk_io.append({"name": nm, "class": v[0], "rbps": int((v[1] - pv[1]) * 512 / dt),
+                        "wbps": int((v[2] - pv[2]) * 512 / dt), "iops": round((v[3] - pv[3] + v[4] - pv[4]) / dt, 1),
+                        "util": round(min(100.0, (v[5] - pv[5]) / (dt * 10)), 1)})
     mi = meminfo()
     total = mi.get("MemTotal", 0)
     avail = mi.get("MemAvailable", 0)
@@ -335,7 +395,7 @@ def compute():
         "storage": cached_slow("storage", STORAGE_TTL, storage),
         "claude": cached_slow("claude", 30, lambda: unit_info("claude-remote-control.service")),
         "gitops": cached_slow("gitops", 30, gitops),
-        "top_cpu": top_cpu, "top_mem": top_mem,
+        "top_cpu": top_cpu, "top_mem": top_mem, "top_io": top_io, "disk_io": sorted(disk_io, key=lambda x: x["name"]),
         "apps": APPS, "host": HOST,
     }
 

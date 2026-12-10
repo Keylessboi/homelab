@@ -20,6 +20,11 @@ podman containers by CPU and memory) plus a complaint form.
   hour, 2000 chars, body 8 KiB, log capped at 5 MiB). One JSON line per complaint in
   `/var/lib/homelab-dashboard/complaints.jsonl`; resolutions are appended as `event: update` lines and notes as `event: note` lines (older readers ignore them).
 
+- Disk I/O: "Top by disk I/O" is read/write bytes/s and IOPS per service or container from cgroup v2 `io.stat`
+  (deltas like CPU, whole disks only, device class from `/sys/dev/block/<maj:min>`), plus per-disk totals and
+  busy % from `/proc/diskstats`. ZFS writes are issued by kernel threads, so per-service write numbers understate;
+  the per-disk lines show the real load.
+
 ## Authentik side (manual, one time)
 Every protected host has its own proxy provider on the embedded outpost, so `dash.<domain>` is not
 covered until you add one (before that the outpost answers 404 for the host and Caddy returns an error):
