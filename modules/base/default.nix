@@ -8,6 +8,7 @@
     ./ssh.nix
     ./secrets.nix
     ./zfs.nix
+    ./gitops.nix
     ./tailscale.nix
     ./caddy.nix
     ./monitoring.nix
