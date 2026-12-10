@@ -23,7 +23,7 @@ in
 
   # Containers reach native services (Navidrome, FlareSolverr, qBittorrent/slskd via
   # the VPN namespace) on the network gateway. Only these ports, only from podman bridges.
-  networking.firewall.interfaces."podman+".allowedTCPPorts = [
+  networking.firewall.interfaces."podman*".allowedTCPPorts = [
     4533 # navidrome
     8191 # flaresolverr
     443 # authentik via Caddy (OIDC discovery from containers)
