@@ -628,6 +628,7 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
   code=$(hc "$B" "$DH/api"); [[ $code == 403 ]] && pass dash.no-group "backend refuses requests without the admin group ($code)" || fail dash.no-group "backend /api without headers returned $code (expected 403)"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Adminsx'); [[ $code == 403 ]] && pass dash.wrong-group "non-admin group list refused ($code)" || fail dash.wrong-group "non-admin groups got HTTP $code"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Admins'); [[ $code == 200 ]] && jq -e '.cpu != null and (.disks|type=="array")' "$B" >/dev/null 2>&1 && pass dash.api "/api returns JSON for an admin header" || fail dash.api "/api with admin header: HTTP $code"
+  code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); jq -e '(.storage.apps|length) > 0 and (.storage.pools|length) > 0' "$B" >/dev/null 2>&1 && pass dash.storage "/api has storage data (datasets, pools)" || fail dash.storage "/api storage data missing (zfs list as the dashboard user?)"
   code=$(hc "$B" "$DH/api/complaints" "" -X POST -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{}'); [[ $code == 403 ]] && pass dash.csrf "POST with a foreign Origin refused ($code)" || fail dash.csrf "foreign-origin POST got HTTP $code"
   code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "dash.$DOMAIN:443:127.0.0.1" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' "https://dash.$DOMAIN/api" 2>/dev/null)
   [[ $code =~ ^(30[1237]|401)$ ]] && pass dash.spoof "forged admin headers from outside do not reach the backend ($code)" || fail dash.spoof "forged admin headers on https://dash.$DOMAIN/api got HTTP $code"
@@ -764,6 +765,7 @@ killswitch() {
 # ============================================================================ TIMERS
 sec_timers() {
   hdr "Retention and self-healing timers (modules/apps/music/reapers.nix, retention.nix, beets.nix)"
+  timer_check timer.storage-scan homelab-storage-scan 100800        # daily ~04:00 (dashboard storage card)
   # log watcher + auto-fix (modules/base/log-watcher.nix, docs/log-watcher.md)
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
   if systemctl cat homelab-autofix.service >/dev/null 2>&1; then

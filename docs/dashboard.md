@@ -42,3 +42,20 @@ Complaints filed by tools carry `source` (and `submitter` = source), e.g. `log-w
 `note` lines are shown on the dashboard under the complaint as "Note:", the resolution as "Resolution:".
 The CLI only appends under a file lock and never rewrites or creates the file. An id prefix is enough
 if it is unique. See the "Complaints" section of `CLAUDE.md` for the review routine.
+
+## Storage card
+- Dataset level: the backend runs `zfs list` (ZFS metadata only, cached 10 min, works as the dynamic user)
+  and groups datasets per app (`rpool/apps/<app>`, postgres, system, backups). It shows on-disk size,
+  logical size, what compression saves, snapshot share and per-pool totals. The old pool is listed
+  separately and not ranked.
+- Mixed datasets (`homelab.dashboard.scanDatasets`, default `tank/apps` and `tank/media`) hold several apps in
+  one filesystem, so folder sizes need a walk. `homelab-storage-scan` (daily ~04:00, randomized, root with
+  only CAP_DAC_READ_SEARCH, read-only, Nice 19, idle IO class, CPUQuota 25%, 1 h cap) does ONE pass per
+  dataset collecting allocated (compressed) and apparent bytes per folder at depth 2, written to
+  `/var/lib/homelab-storage-scan/storage.json`.
+- Why it is gated: a walk touches every inode and wakes the HDDs. A dataset is rescanned only if its
+  `used` or `logicalused` changed by 1% or more since its last scan, or the last scan is older than
+  7 days; otherwise the cached numbers stay. The dashboard itself never scans.
+- During the music migration `tank/media/library/music` is a read-only bind of the old pool; the scan
+  uses the clean second mount of the dataset (the real copy) when one exists.
+- Force a rescan: delete `/var/lib/homelab-storage-scan/storage.json` and start `homelab-storage-scan`.

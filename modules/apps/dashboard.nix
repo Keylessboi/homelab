@@ -14,6 +14,8 @@ let
 
   server = pkgs.writers.writePython3Bin "homelab-dashboard" { doCheck = false; }
     (builtins.readFile ./dashboard/server.py);
+  scanner = pkgs.writers.writePython3Bin "homelab-storage-scan" { doCheck = false; }
+    (builtins.readFile ./dashboard/storage_scan.py);
   cli = pkgs.writers.writePython3Bin "homelab-complaints" { doCheck = false; }
     (builtins.readFile ./dashboard/complaints.py);
 in
@@ -32,6 +34,15 @@ in
         "octo" "qui" "qbittorrent" "slskd" "beets" "dashboard" "network" "other"
       ];
       description = "Choices of the 'which app' field of the complaint form.";
+    };
+    scanDatasets = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "tank/apps" "tank/media" ];
+      description = ''
+        Datasets that hold several apps in one filesystem. homelab-storage-scan walks them once
+        a day (idle IO, only when they changed by 1% or more or after 7 days) to give the
+        dashboard per-folder sizes. Walking wakes the HDDs, so keep this list short.
+      '';
     };
     mountpoints = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -53,6 +64,7 @@ in
         DASH_MOUNTS = builtins.toJSON cfg.mountpoints;
         DASH_HTML = "${./dashboard/index.html}";
         DASH_STATE = "/var/lib/homelab-dashboard";
+        DASH_ZFS = "${config.boot.zfs.package}/bin/zfs";
         DASH_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
         DASH_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
       };
@@ -86,6 +98,53 @@ in
         SystemCallFilter = [ "@system-service" "~@privileged" "~@resources" ];
         SystemCallArchitectures = "native";
         UMask = "0027";
+      };
+    };
+
+    systemd.services.homelab-storage-scan = {
+      description = "Per-folder storage sizes for the dashboard (gated, idle IO)";
+      environment = {
+        SCAN_DATASETS = builtins.toJSON cfg.scanDatasets;
+        SCAN_OUT = "/var/lib/homelab-storage-scan/storage.json";
+        SCAN_ZFS = "${config.boot.zfs.package}/bin/zfs";
+        SCAN_MAX_SECONDS = "3600";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${scanner}/bin/homelab-storage-scan";
+        StateDirectory = "homelab-storage-scan";
+        StateDirectoryMode = "0755";
+        TimeoutStartSec = "2h";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        CPUQuota = "25%";
+        MemoryMax = "256M";
+        # Root only to read every folder: read-only filesystem, no write or other capabilities.
+        CapabilityBoundingSet = [ "CAP_DAC_READ_SEARCH" ];
+        AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        SystemCallArchitectures = "native";
+      };
+    };
+    systemd.timers.homelab-storage-scan = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 04:00:00";
+        RandomizedDelaySec = "45min";
+        Persistent = true;
       };
     };
 

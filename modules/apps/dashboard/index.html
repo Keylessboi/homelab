@@ -19,6 +19,7 @@ label{display:block;margin:8px 0 2px}textarea,select,button{width:100%;font:inhe
 textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-top:10px;cursor:pointer}
 .c{border-top:1px solid var(--line);padding:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:8px}
 .btn{display:block;text-align:center;text-decoration:none;background:var(--ac);color:#fff;padding:8px;border-radius:6px;margin:8px 0}
+details{margin:2px 0 6px}summary{cursor:pointer}.sub{padding-left:12px}
 .wide{grid-column:1/-1}
 </style></head><body>
 <header><h1>Homelab dashboard</h1><span class="mut" id="meta">loading</span></header>
@@ -28,6 +29,7 @@ textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-
 <a class="btn" href="https://claude.ai/code" target="_blank" rel="noopener noreferrer">Open Claude</a>
 <div class="mut">Pick the homelab-server environment to work on the server.</div></section>
 <section class="card"><h2>GitOps</h2><div id="gitops"></div></section>
+<section class="card wide"><h2>Storage</h2><div id="storage"></div></section>
 <section class="card"><h2>Disks</h2><div id="disks"></div></section>
 <section class="card"><h2>Top by CPU</h2><table id="tcpu"></table></section>
 <section class="card"><h2>Top by memory</h2><table id="tmem"></table></section>
@@ -67,6 +69,7 @@ function render(d){
   fill($("claude"),cu?[row("remote-control",cu.state+(cu.sub&&cu.sub!==cu.state?" ("+cu.sub+")":""),cu.state==="active"?"ok":"bad"),row("since",cu.since||"-")]:[el("div","service not found","mut")]);
   const g=d.gitops;
   fill($("gitops"),g?[row("last result",g.result||"?",g.result==="success"?"ok":"bad"),row("last run",g.last_exit||"never"),row("deployed",g.deployed||"unknown")]:[el("div","unavailable","mut")]);
+  renderStorage(d.storage);
   const dk=[];
   for(const x of d.disks){const p=100*x.used/x.total;dk.push(row(x.mount,gb(x.used)+" / "+gb(x.total),cls(p)),bar(p))}
   for(const p of d.pools||[])dk.push(row("pool "+p.name,p.health+" ("+p.cap+" full)",p.health==="ONLINE"?"ok":"bad"));
@@ -79,6 +82,28 @@ function render(d){
     h.append(el("span",c.status,"tag "+(c.status==="open"?"warn":c.status==="resolved"?"ok":"mut")),el("span"," "+c.app+" / "+c.severity+" - "+c.submitter+" - "+c.ts,"mut"));
     b.append(h,el("div",c.text));for(const n of c.notes||[])b.append(el("div","Note: "+n.text,"mut"));if(c.note)b.append(el("div","Resolution: "+c.note,"mut"));return b});
   fill($("cl"),cl.length?cl:[el("div","None yet.","mut")]);
+}
+function sv(a){const sv=a.logical-a.used;return sv>0?"saves "+gb(sv)+" ("+(a.logical/Math.max(a.used,1)).toFixed(2)+"x)":"no compression gain"}
+function renderStorage(s){
+  const box=$("storage");
+  if(!s){fill(box,[el("div","unavailable","mut")]);return}
+  const k=[];
+  for(const p of s.pools)k.push(row("pool "+p.name,gb(p.used)+" on disk / "+gb(p.logical)+" logical, "+p.ratio+"x"+(p.logical>p.used?", saves "+gb(p.logical-p.used):"")));
+  const max=Math.max(1,...s.apps.map(a=>a.used));
+  for(const a of s.apps){
+    const head=row(a.name,gb(a.used)+" / "+gb(a.logical)+" logical");
+    const line=el("div",sv(a)+(a.snaps?", snapshots "+gb(a.snaps):""),"mut");
+    if(a.folders&&a.folders.length){
+      const d=document.createElement("details"),sm=document.createElement("summary");
+      sm.append(head);d.append(sm,bar(100*a.used/max),line);
+      const t=el("div",null,"sub");
+      for(const f of a.folders)t.append(row(f.path,gb(f.alloc)+" / "+gb(f.apparent)+" logical"));
+      t.append(el("div","as of "+new Date(a.scanned*1000).toLocaleString(),"mut"));
+      d.append(t);k.push(d);
+    }else k.push(head,bar(100*a.used/max),line);
+  }
+  if(s.old)k.push(row(s.old.name+" (not ranked)",gb(s.old.used)+" / "+gb(s.old.logical)+" logical","mut"));
+  fill(box,k);
 }
 let timer=null,busy=false;
 async function load(){

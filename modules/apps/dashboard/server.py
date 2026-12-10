@@ -22,6 +22,8 @@ APPS = json.loads(os.environ.get("DASH_APPS", '["other"]'))
 MOUNTS = json.loads(os.environ.get("DASH_MOUNTS", '["/"]'))
 HTML_PATH = os.environ.get("DASH_HTML", "index.html")
 STATE = os.environ.get("DASH_STATE", "/var/lib/homelab-dashboard")
+ZFS = os.environ.get("DASH_ZFS", "zfs")
+SCAN_FILE = os.environ.get("DASH_SCAN", "/var/lib/homelab-storage-scan/storage.json")
 ZPOOL = os.environ.get("DASH_ZPOOL", "zpool")
 SYSTEMCTL = os.environ.get("DASH_SYSTEMCTL", "systemctl")
 COMPLAINTS = os.path.join(STATE, "complaints.jsonl")
@@ -149,6 +151,77 @@ def failed_units():
     return [u.get("unit") for u in json.loads(r.stdout or "[]")]
 
 
+STORAGE_TTL = 600
+MIXED = {"tank/apps": "tank/apps (mixed)", "tank/media": "media (mixed)",
+         "tank/migration-staging": "migration staging"}
+
+
+def app_for(ds):
+    """Map a dataset to a display name; None means not shown in the app ranking."""
+    p = ds.split("/")
+    if p[0] == "oldtank":
+        return None
+    if ds.startswith("tank/replicas"):
+        return "backups (replicas)"
+    if ds == "tank/backups":
+        return "backups (dumps)"
+    if ds in MIXED:
+        return MIXED[ds]
+    if ds == "rpool/postgres":
+        return "postgres (immich, vaultwarden, authentik)"
+    if ds.startswith("rpool/apps/"):
+        return p[2]
+    if ds == "rpool/scratch":
+        return "scratch"
+    if p[0] == "rpool" and len(p) == 2 and p[1] in ("nix", "var", "root", "home"):
+        return "system"
+    return ds
+
+
+def storage():
+    r = subprocess.run([ZFS, "list", "-Hp", "-t", "filesystem", "-o",
+                        "name,used,logicalused,usedbysnapshots,compressratio"],
+                       capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        return None
+    rows = []
+    for ln in r.stdout.splitlines():
+        f = ln.split("\t")
+        if len(f) == 5:
+            rows.append((f[0], int(f[1]), int(f[2]), int(f[3]), f[4]))
+    names = [x[0] for x in rows]
+    pools, apps, old = [], {}, None
+    for n, used, lused, snaps, ratio in rows:
+        if "/" not in n:
+            if n == "oldtank":
+                old = {"name": "old pool (migration)", "used": used, "logical": lused, "snaps": snaps}
+            else:
+                pools.append({"name": n, "used": used, "logical": lused, "ratio": ratio})
+            continue
+        if n.startswith("oldtank/") or any(o.startswith(n + "/") for o in names):
+            continue            # containers and old pool children: counted via their leaves
+        a = app_for(n)
+        if a:
+            d = apps.setdefault(a, {"name": a, "used": 0, "logical": 0, "snaps": 0, "datasets": []})
+            d["used"] += used
+            d["logical"] += lused
+            d["snaps"] += snaps
+            d["datasets"].append(n)
+    scan = None
+    try:
+        with open(SCAN_FILE) as f:
+            scan = json.load(f).get("datasets", {})
+    except (OSError, ValueError):
+        pass
+    for d in apps.values():
+        for ds in d["datasets"]:
+            if scan and ds in scan:
+                d["folders"] = scan[ds]["folders"][:25]
+                d["scanned"] = scan[ds]["scanned"]
+    ranked = sorted(apps.values(), key=lambda x: -x["used"])
+    return {"pools": pools, "apps": ranked, "old": old}
+
+
 def unit_info(name):
     r = subprocess.run([SYSTEMCTL, "show", name, "--no-pager", "-p",
                         "ActiveState,SubState,Result,ActiveEnterTimestamp,ExecMainExitTimestamp"],
@@ -259,6 +332,7 @@ def compute():
         "temps": temps(), "disks": disks(),
         "pools": cached_slow("zpool", 30, zpools),
         "failed": fu,
+        "storage": cached_slow("storage", STORAGE_TTL, storage),
         "claude": cached_slow("claude", 30, lambda: unit_info("claude-remote-control.service")),
         "gitops": cached_slow("gitops", 30, gitops),
         "top_cpu": top_cpu, "top_mem": top_mem,
