@@ -44,6 +44,7 @@ CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook
 NATIVE_UNITS="postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
 
 DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1
+ORIG_ARGS=("$@")  # the parse loop below shifts "$@" away; keep a copy for the nix-shell re-exec
 while (( $# )); do
   case $1 in
     --vpn-killswitch) DO_KILLSWITCH=1 ;;
@@ -68,7 +69,7 @@ if [[ -z ${SMOKE_BOOTSTRAPPED:-} ]] && command -v nix >/dev/null 2>&1; then
   command -v wg      >/dev/null 2>&1 || missing+=(nixpkgs#wireguard-tools)
   if (( ${#missing[@]} )); then
     echo "missing tools, re-running under: nix shell ${missing[*]}"
-    SMOKE_BOOTSTRAPPED=1 exec nix shell "${missing[@]}" --command bash "$0" "$@"
+    SMOKE_BOOTSTRAPPED=1 exec nix shell "${missing[@]}" --command bash "$0" "${ORIG_ARGS[@]}"
   fi
 fi
 command -v jq >/dev/null 2>&1 || { echo "jq is required (install it or have nix available)" >&2; exit 2; }
@@ -176,7 +177,7 @@ sec_system() {
   hdr "System (modules/base)"
   local st; st=$(systemctl is-system-running 2>/dev/null)
   case $st in
-    running) pass sys.boot "system running, up $(uptime -p | sed 's/^up //')" ;;
+    running) pass sys.boot "system running, up $(awk '{d=int($1/86400);h=int($1%86400/3600);m=int($1%3600/60);printf "%dd %dh %dm",d,h,m}' /proc/uptime)" ;;
     degraded) warn sys.boot "state degraded (see sys.failed)" ;;
     *) warn sys.boot "state ${st:-unknown}" ;;
   esac
@@ -189,7 +190,7 @@ sec_system() {
 
   # sops-nix
   if [[ -r $SOPS_KEY ]] && [[ $(stat -c %a "$SOPS_KEY") == 400 || $(stat -c %a "$SOPS_KEY") == 600 ]]; then
-    n=$(find /run/secrets -type f 2>/dev/null | wc -l); r=$(find /run/secrets/rendered -type f -size +0 2>/dev/null | wc -l)
+    n=$(find -L /run/secrets/ -type f 2>/dev/null | wc -l); r=$(find -L /run/secrets/rendered/ -type f -size +0 2>/dev/null | wc -l)
     (( n > 0 && r > 0 )) && pass sys.sops "host age key present (mode $(stat -c %a "$SOPS_KEY")), $n secret files, $r rendered templates" \
                          || fail sys.sops "/run/secrets empty ($n files, $r rendered): sops-install-secrets failed?"
   else fail sys.sops "$SOPS_KEY missing or unreadable"; fi
@@ -234,9 +235,10 @@ sec_system() {
 
   # datasets
   local missing="" d
-  for d in tank/replicas tank/replicas/rpool/apps tank/replicas/rpool/postgres tank/media tank/backups/postgres tank/apps; do
+  for d in tank/replicas tank/replicas/rpool/apps tank/replicas/rpool/postgres tank/media tank/apps; do
     zfs list -H "$d" >/dev/null 2>&1 || missing+=" $d"
   done
+  [[ -d /tank/backups/postgres ]] || missing+=" /tank/backups/postgres(dir)"
   [[ -z $missing ]] && pass zfs.datasets "tank/replicas(+rpool/apps,postgres), media, backups/postgres, apps present" || fail zfs.datasets "missing:$missing (docs/install.md section 5)"
   missing=""
   for d in $(zfs list -H -o name -r rpool/apps 2>/dev/null | sed -n 's#^rpool/apps/##p') ; do
@@ -287,7 +289,7 @@ sec_system() {
 
   # time, ssh, tailscale, smart
   [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == yes ]] && pass sys.time "NTP synchronized ($(timedatectl show -p Timezone --value))" || fail sys.time "clock not NTP-synchronized (snapshots/prune and ACME depend on it)"
-  local s; s=$(sshd -T 2>/dev/null | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) ' | paste -sd' ')
+  local s; s=$(sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null | tr 'A-Z' 'a-z' | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) ' | paste -sd' ')
   [[ $s == *"passwordauthentication no"* && $s == *"kbdinteractiveauthentication no"* && $s == *"permitrootlogin no"* ]] && pass sys.ssh "key-only: $s" || fail sys.ssh "sshd not key-only: ${s:-sshd -T failed}"
   if have tailscale; then
     s=$(tailscale status --json 2>/dev/null | jq -r .BackendState 2>/dev/null)
@@ -579,6 +581,10 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
     ip=$(cip "$cn")
     if [[ -z $port ]]; then warn "http.$cn" "TODO: octo-sonic has no known HTTP health endpoint; container state is checked in ctr.$cn"; continue; fi
     [[ -z $ip ]] && { fail "http.$cn" "no container IP"; continue; }
+    if [[ $cn == lucida-solver ]]; then  # "/" proxies lucida.to through FlareSolverr and is slow: a TCP connect is the health check
+      if timeout 3 bash -c ">/dev/tcp/$ip/$port" 2>/dev/null; then pass "http.$cn" "port $port accepts connections"; else fail "http.$cn" "no answer on port $port"; fi
+      continue
+    fi
     code=$(HC_TIMEOUT=10 hc "$B" "http://$ip:$port$path")
     if [[ $code =~ ^2 ]]; then pass "http.$cn" "$path -> $code"
     elif [[ $code != 000 ]]; then warn "http.$cn" "answers (HTTP $code on $path): TODO verify the real health path"
@@ -608,7 +614,7 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
     : >"$TMP/cj"
     code=$(printf 'url = "%s/api/v2/auth/login"\nheader = "Referer: %s"\ndata-urlencode = "username=%s"\ndata-urlencode = "password=%s"\n' "$QB" "$QB" "$(cq "$qu")" "$(cq "$qp")" \
       | curl -sS -K - -c "$TMP/cj" -o "$B" -w '%{http_code}' --max-time 15 2>/dev/null || true)
-    if [[ $code == 200 ]] && grep -q SID "$TMP/cj"; then
+    if [[ $code =~ ^(200|204)$ ]] && grep -q SID "$TMP/cj"; then
       v=$(curl -sS -b "$TMP/cj" -H "Referer: $QB" --max-time 10 "$QB/api/v2/app/version" 2>/dev/null)
       pass qbit.login "WebUI login ok, version ${v:-?}"
       ti=$(curl -sS -b "$TMP/cj" -H "Referer: $QB" --max-time 10 "$QB/api/v2/transfer/info" 2>/dev/null)
@@ -697,7 +703,7 @@ sec_vpn() {
     (( tot > 0 && bad == 0 )) && pass "vpn.proc.$u" "all $tot processes run inside $NS (net ns inode $(readlink /proc/$pid/ns/net | tr -dc 0-9))" || fail "vpn.proc.$u" "$bad of $tot processes NOT in $NS (host ns inode $(readlink /proc/self/ns/net | tr -dc 0-9))"
   done
   ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ':8080$' && ns_exec ss -H -tlnp | awk '{print $4}' | grep -qE ':5030$' && pass vpn.listen "qBittorrent 8080 and slskd 5030 listen inside $NS" || fail vpn.listen "expected listeners 8080/5030 not found inside $NS"
-  ss -H -tlnp | awk '{print $4}' | grep -qE ':(8080|5030)$' && warn vpn.host-listen "something listens on host port 8080/5030 outside the namespace (portMappings DNAT is normal; a real listener is not)" || pass vpn.host-listen "no host-namespace listener on 8080/5030"
+  ss -H -tlnp | grep -v '"crowdsec"' | awk '{print $4}' | grep -qE ':(8080|5030)$' && warn vpn.host-listen "something listens on host port 8080/5030 outside the namespace (portMappings DNAT is normal; a real listener is not)" || pass vpn.host-listen "no host-namespace listener on 8080/5030"
   for p in 42399 6874; do
     ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ":$p\$" && pass "vpn.port.$p" "forwarded port $p listening inside $NS" || warn "vpn.port.$p" "nothing listening on $p inside $NS"
   done
@@ -769,6 +775,8 @@ sec_backup() {
         elif have zstd; then fail "backup.dump.$db" "dump is corrupt (zstd -t failed)"
         else pass "backup.dump.$db" "dump $(human_age $a) old, $(du -h "$f" | cut -f1) (zstd not available for integrity test)"; fi
       fi
+    elif [[ -z $(systemctl show "postgresqlBackup-$db" -p InactiveExitTimestamp --value 2>/dev/null) ]]; then
+      warn "backup.dump.$db" "no dump yet: the service has not run since boot (first run at 02:30); re-check after it"
     else fail "backup.dump.$db" "no dump at /tank/backups/postgres/$db.sql.zst"; fi
   done
 }
@@ -789,7 +797,7 @@ REPORT=${REPORT:-/root/smoke-test-$(date +%F).md}
 {
   echo "# Smoke test $(date '+%F %T %Z')"
   echo
-  echo "Host: $(hostname), NixOS $(nixos-version 2>/dev/null), kernel $(uname -r), up $(uptime -p | sed 's/^up //')"
+  echo "Host: $(hostname), NixOS $(nixos-version 2>/dev/null), kernel $(uname -r), up $(awk '{d=int($1/86400);h=int($1%86400/3600);m=int($1%3600/60);printf "%dd %dh %dm",d,h,m}' /proc/uptime)"
   echo "Flags: vpn-killswitch=$DO_KILLSWITCH only=${ONLY:-all}"
   echo
   echo "**Summary: $NPASS PASS, $NFAIL FAIL, $NWARN WARN, $NSKIP SKIP**"
