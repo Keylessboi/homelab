@@ -87,6 +87,7 @@ in
     description = "Enforce ZFS dataset properties (L2ARC policy)";
     after = [ "zfs-load-key-tank.service" "zfs-mount.service" ];
     requires = [ "zfs-load-key-tank.service" ];
+    restartTriggers = [ "secondarycache-v2" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
       Type = "oneshot";
@@ -96,7 +97,12 @@ in
       ${zfs} list -H tank/media >/dev/null 2>&1 || exit 0
       [ "$(${zfs} get -H -o value secondarycache tank/media)" = "metadata" ] \
         || ${zfs} set secondarycache=metadata tank/media
-      ${zfs} inherit -r secondarycache tank/media
+      # Children (e.g. tank/media/music) inherit it. `zfs inherit -r tank/media` would also
+      # reset tank/media itself to the default, so only the descendants are reset.
+      ${zfs} list -H -o name -r tank/media | tail -n +2 | while read -r ds; do
+        ${zfs} inherit secondarycache "$ds"
+      done
+      ${zfs} get -H -o name,value -r secondarycache tank/media
     '';
   };
 
@@ -206,6 +212,7 @@ in
     description = "Create tank/replicas/rpool for syncoid";
     after = [ "zfs-load-key-tank.service" "zfs-mount.service" ];
     requires = [ "zfs-load-key-tank.service" ];
+    restartTriggers = [ "secondarycache-v2" ];
     before = [ "syncoid-rpool-apps.service" "syncoid-rpool-postgres.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
