@@ -670,6 +670,9 @@ SQL
   local f ok=0 tot=0
   while IFS= read -r f; do tot=$((tot + 1)); [ -e "$f" ] && ok=$((ok + 1)); done < <(pgsql -d immich -c "select \"originalPath\" from public.$tbl order by random() limit 50")
   log "spot check: $ok of $tot sampled originals exist on disk (expect all; if 0, IMMICH_OLD_PREFIX was probably detected wrong: re-restore with FORCE=1 pg-restore and set IMMICH_OLD_PREFIX)"
+  # Immich refuses to start ("inconsistent media location") until its stored MediaLocation matches.
+  [ "$DRY_RUN" = 1 ] || pgsql -d immich -c "update system_metadata set value = jsonb_build_object('location', '$new') where key = 'MediaLocation'" >/dev/null
+  log "system_metadata MediaLocation -> $new"
   mark_done immich-paths
 }
 
