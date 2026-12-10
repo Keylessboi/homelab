@@ -1,12 +1,11 @@
 # NVMe layout: 1 GiB ESP + LUKS2 "cryptroot" containing ZFS pool "rpool".
 # The data pool "tank" is NOT managed here (imported via boot.zfs.extraPools).
 #
-# The device path below is a placeholder (real by-id names contain the disk
-# serial and must not be committed). At install time edit it locally; see
-# docs/install.md. After install it does not matter: the running system mounts
-# by partlabel / pool name, not by this path.
+# The machine has exactly one NVMe drive, so the kernel name is unambiguous (by-id names
+# contain the serial and stay out of this public repo). After install the path does not
+# matter: the running system mounts by partlabel / pool name.
 let
-  nvme = "/dev/disk/by-id/nvme-REPLACE_ME";
+  nvme = "/dev/nvme0n1";
 in
 {
   disko.devices = {
@@ -43,7 +42,15 @@ in
                 allowDiscards = true;
                 # TPM2 unlock after `systemd-cryptenroll`; falls back to the
                 # passphrase slot if no TPM token is enrolled or PCRs changed.
-                crypttabExtraOpts = [ "tpm2-device=auto" ];
+                #
+                # Headless safety: wait for the passphrase FOREVER (no 90 s timeout that
+                # would drop the initrd into an unreachable emergency mode, unlimited
+                # retries) so the initrd SSH unlock (modules/base/boot.nix) stays usable.
+                crypttabExtraOpts = [
+                  "tpm2-device=auto"
+                  "timeout=0"
+                  "tries=0"
+                ];
               };
               content = {
                 type = "zfs";

@@ -8,6 +8,8 @@
     "usbhid"
     "usb_storage"
     "sd_mod"
+    # Onboard Realtek NIC (enp42s0), needed for the initrd SSH unlock (modules/base/boot.nix).
+    "r8169"
     # AMD fTPM, needed for TPM2 LUKS unlock in the systemd initrd.
     "tpm_crb"
     "tpm_tis"

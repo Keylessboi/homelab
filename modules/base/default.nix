@@ -2,6 +2,7 @@
 {
   imports = [
     ./nix.nix
+    ./boot.nix
     ./networking.nix
     ./users.nix
     ./ssh.nix

@@ -28,6 +28,19 @@
       ...
     }@inputs:
     {
+      # Minimal, safe system: hosts + modules/base only (no apps, no secrets, no VPN). Install
+      # this first, then switch to the full configuration below once it has booted and tank is
+      # unlocked (docs/install.md, "Headless install").
+      nixosConfigurations.awesomemediaserver-base = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = { inherit inputs; };
+        modules = [
+          disko.nixosModules.disko
+          sops-nix.nixosModules.sops
+          ./hosts/awesomemediaserver
+        ];
+      };
+
       nixosConfigurations.awesomemediaserver = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         specialArgs = { inherit inputs; };

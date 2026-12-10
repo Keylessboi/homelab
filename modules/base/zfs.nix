@@ -6,7 +6,13 @@ in
   boot.supportedFilesystems = [ "zfs" ];
   # Cap ARC at 8 GiB so the apps keep ~16 GB of the 23 GB.
   boot.kernelParams = [ "zfs.zfs_arc_max=8589934592" ];
-  boot.zfs.forceImportRoot = false;
+  # Headless install: rpool is created by the installer environment (a different hostid) and
+  # exported before reboot; -f makes the first boot work even if that export did not happen.
+  # Safe: rpool is a single local device. tank was created on another OS (other hostid), so
+  # extraPools also need -f the first time. A failed import never blocks boot: only
+  # zfs-import-tank (and units that need /tank) fail.
+  boot.zfs.forceImportRoot = true;
+  boot.zfs.forceImportAll = true;
   # Keys are never prompted for: tank's key is a local root-only file (below).
   boot.zfs.requestEncryptionCredentials = false;
 

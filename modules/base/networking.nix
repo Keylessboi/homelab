@@ -1,17 +1,47 @@
+# Static LAN configuration, identical in the initrd (for the SSH unlock) and the running
+# system. Matched by name pattern "en*" (the only wired NIC), so a different predictable
+# interface name cannot leave the box without an address. Reserve 192.168.1.67 for this
+# machine on the router as well.
 { ... }:
+let
+  gateway = "192.168.1.1";
+in
 {
   networking.useDHCP = false;
-  # Reserve 192.168.1.67 for this MAC on the router.
-  networking.interfaces.enp42s0.useDHCP = true;
-  # Second LAN address: the router's port forward for the public sites (80/443)
-  # points here (it was the k3s/MetalLB ingress IP). Only bring this host up
-  # after the k3s ingress is stopped, or the two will fight over the address.
-  networking.interfaces.enp42s0.ipv4.addresses = [
-    {
-      address = "192.168.1.240";
-      prefixLength = 24;
-    }
+  networking.useNetworkd = true;
+  networking.nameservers = [
+    gateway
+    "1.1.1.1"
   ];
+
+  systemd.network.networks."10-lan" = {
+    matchConfig.Name = "en*";
+    address = [
+      "192.168.1.67/24"
+      # Second LAN address: the router's port forward for the public sites (80/443)
+      # points here (it was the k3s/MetalLB ingress IP). The old k3s is gone with the wipe.
+      "192.168.1.240/24"
+    ];
+    routes = [ { Gateway = gateway; } ];
+    networkConfig.DHCP = "no";
+    linkConfig.RequiredForOnline = "routable";
+  };
+  # Do not hold up boot for long waiting on the network.
+  systemd.network.wait-online = {
+    anyInterface = true;
+    timeout = 30;
+  };
+
+  # Same static address in the initrd (r8169 loaded in hardware.nix).
+  boot.initrd.systemd.network = {
+    enable = true;
+    networks."10-lan" = {
+      matchConfig.Name = "en*";
+      address = [ "192.168.1.67/24" ];
+      routes = [ { Gateway = gateway; } ];
+      networkConfig.DHCP = "no";
+    };
+  };
 
   networking.firewall = {
     enable = true;
