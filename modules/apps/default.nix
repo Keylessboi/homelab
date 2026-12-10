@@ -28,6 +28,7 @@ in
     ./music/flaresolverr.nix
     ./music/custom-containers.nix
     ./music/retention.nix
+    ./music/migration.nix
   ];
 
   options.homelab.apps = {

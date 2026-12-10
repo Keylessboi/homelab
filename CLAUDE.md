@@ -76,6 +76,19 @@ check `systemd-cryptenroll /dev/disk/by-partlabel/disk-nvme-luks` shows tpm2 bef
    Ask the owner before anything under "Safety". Open items go to the owner as a short summary: what
    was checked, what was fixed, what still needs a human (physical work, spending, secrets entry).
 
+## Music migration and cutover
+While `homelab.music.migration.active = true` the old pool's music is overlaid read-only on
+`/tank/media/library/music`, a background copy (`music-migration-rsync`) fills the real directory at
+`/mnt/tank-media-real/library/music`, and the library writers (cellarr, octo, lidarr-downloader, beets and
+reaper timers) are deliberately NOT started, nor are slskd shares configured. Do not start the writers or
+set the option to false before `/var/lib/music-migration/copy-complete` exists, and never kill the rsync
+or touch `oldtank`, the binds or `/mnt/tank-media-real` while it runs. A rebuild is safe: the mount unit
+is idempotent. Once the marker exists, follow `docs/music-cutover.md`: stop navidrome and slskd, final
+`rsync -aHAX --delete-after` from the old path, set the option to false, rebuild, remove the binds,
+check navidrome, slskd shares and the writers. Destroying the old pool and attaching its disk to `tank`
+is a separate step that needs the owner's approval of the exact `/dev/disk/by-id` path (checklist in
+that document).
+
 ## Safety rules
 - NO destructive disk or pool operation (`zpool destroy/remove/replace`, `zfs destroy` of anything but
   your own scratch, `wipefs`, `dd`, disko, formatting, `zpool labelclear`, cryptsetup wipes, clearing

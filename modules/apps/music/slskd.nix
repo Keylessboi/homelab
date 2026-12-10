@@ -39,12 +39,10 @@
         description = "slskd";
       };
       web.port = 5030;
-      # Sharing the library is the usual Soulseek etiquette. TEMPORARILY EMPTY until the music
-      # cutover: while the old library is bind-mounted read-only and still being rsynced, the share
-      # scan reads the whole tree and the web UI/API (port 5030) never comes up. Restore
-      # `directories = [ "/tank/media/library/music" ];` at the cutover.
+      # Sharing the library is the usual Soulseek etiquette. Empty while the music migration is
+      # active: the share scan of the bind-mounted old library keeps the web UI from coming up.
       shares = {
-        directories = [ ];
+        directories = lib.optional (!config.homelab.music.migration.active) "/tank/media/library/music";
         filters = [ ];
       };
       flags.force_share_scan = false;
