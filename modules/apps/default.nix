@@ -17,6 +17,7 @@ in
     ./files.nix
     ./security.nix
     ./dashboard.nix
+    ./gaming.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
@@ -29,6 +30,7 @@ in
     ./music/flaresolverr.nix
     ./music/custom-containers.nix
     ./music/retention.nix
+    ./music/opus.nix
     ./music/migration.nix
   ];
 

@@ -64,6 +64,8 @@ in
         DASH_MOUNTS = builtins.toJSON cfg.mountpoints;
         DASH_HTML = "${./dashboard/index.html}";
         DASH_STATE = "/var/lib/homelab-dashboard";
+        DASH_TRIALS_HTML = "${./dashboard/trials.html}";
+        DASH_TRIALS = "/var/lib/homelab-dashboard-trials";
         DASH_ZFS = "${config.boot.zfs.package}/bin/zfs";
         DASH_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
         DASH_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
@@ -146,6 +148,14 @@ in
         RandomizedDelaySec = "45min";
         Persistent = true;
       };
+    };
+
+    # Image codec trial results (evidence only, see docs/dashboard.md): written by hand by the
+    # admin user, read and served (auth required) by the dashboard backend.
+    systemd.tmpfiles.settings."10-dashboard-trials"."/var/lib/homelab-dashboard-trials".d = {
+      user = "travis";
+      group = "users";
+      mode = "0755";
     };
 
     environment.systemPackages = [ cli ];

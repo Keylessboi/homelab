@@ -44,7 +44,11 @@ in
       Scanner.Schedule = "@every 168h";
       # Never purge while the migration overlay is in play: a scan that sees an empty /music
       # (overlay missing) would otherwise delete every track with its plays, stars, playlists.
-      Scanner.PurgeMissing = if config.homelab.music.migration.active then "never" else "full";
+      # After the cutover to Opus it stays "never" until scripts/navidrome-opus-remap.py has moved the
+      # plays/stars/playlists of the old .flac rows onto the new .opus rows (docs/music-cutover.md);
+      # then set homelab.music.opus.remapPending = false.
+      Scanner.PurgeMissing =
+        if config.homelab.music.migration.active || config.homelab.music.opus.remapPending then "never" else "full";
       SessionTimeout = "720h";
       EnableSharing = true;
       ReverseProxyWhitelist = "127.0.0.1/32";

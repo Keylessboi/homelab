@@ -630,6 +630,9 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Admins'); [[ $code == 200 ]] && jq -e '.cpu != null and (.disks|type=="array")' "$B" >/dev/null 2>&1 && pass dash.api "/api returns JSON for an admin header" || fail dash.api "/api with admin header: HTTP $code"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); jq -e '(.storage.apps|length) > 0 and (.storage.pools|length) > 0' "$B" >/dev/null 2>&1 && pass dash.storage "/api has storage data (datasets, pools)" || fail dash.storage "/api storage data missing (zfs list as the dashboard user?)"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); jq -e '(.disk_io|length) > 0 and (.top_io|type=="array")' "$B" >/dev/null 2>&1 && pass dash.io "/api has per-disk and per-service I/O" || fail dash.io "/api disk_io/top_io missing"
+  code=$(hc "$B" "$DH/api/trials" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); [[ $code == 200 ]] && jq -e '.images|type=="array"' "$B" >/dev/null 2>&1 && pass dash.trials "/api/trials returns JSON for an admin header" || fail dash.trials "/api/trials HTTP $code"
+  code=$(hc "$B" "$DH/trials/img/1/view/..%2f..%2fmanifest.json" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' --path-as-is); [[ $code == 404 ]] && pass dash.trials-path "trial file path traversal refused ($code)" || fail dash.trials-path "traversal probe got HTTP $code"
+  code=$(hc "$B" "$DH/trials/img/1/view/original.ov.jpg"); [[ $code == 403 ]] && pass dash.trials-auth "trial media needs the admin group ($code)" || fail dash.trials-auth "trial media without headers got HTTP $code"
   code=$(hc "$B" "$DH/api/complaints" "" -X POST -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{}'); [[ $code == 403 ]] && pass dash.csrf "POST with a foreign Origin refused ($code)" || fail dash.csrf "foreign-origin POST got HTTP $code"
   code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "dash.$DOMAIN:443:127.0.0.1" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' "https://dash.$DOMAIN/api" 2>/dev/null)
   [[ $code =~ ^(30[1237]|401)$ ]] && pass dash.spoof "forged admin headers from outside do not reach the backend ($code)" || fail dash.spoof "forged admin headers on https://dash.$DOMAIN/api got HTTP $code"
@@ -768,6 +771,18 @@ sec_timers() {
   hdr "Retention and self-healing timers (modules/apps/music/reapers.nix, retention.nix, beets.nix)"
   timer_check timer.storage-scan homelab-storage-scan 100800        # daily ~04:00 (dashboard storage card)
   # log watcher + auto-fix (modules/base/log-watcher.nix, docs/log-watcher.md)
+  have homelab-agent-run && pass agent.wrapper "homelab-agent-run present (backend: $(grep -o 'backend=[a-z]*' "$(command -v homelab-agent-run)" | head -1 | cut -d= -f2))" || warn agent.wrapper "homelab-agent-run missing (modules/base/agent.nix)"
+  # Opus library (modules/apps/music/opus.nix, docs/music-opus.md)
+  if systemctl cat music-opus-convert.timer >/dev/null 2>&1; then
+    timer_check timer.music-opus-convert music-opus-convert 7200      # every 30 min; skipped while the library path is no mountpoint
+    ds=$(zfs list -H -o name,mountpoint tank/media/music 2>/dev/null)
+    [[ -n $ds ]] && pass music.dataset "tank/media/music: ${ds##*$'\t'}, $(zfs list -H -o used tank/media/music)" || fail music.dataset "dataset tank/media/music missing (music-dataset.service)"
+    if [[ -e /var/lib/music-migration/transcode-complete ]]; then pass music.transcode "transcode finished: $(cat /var/lib/music-migration/transcode-complete)"
+    elif systemctl is-active --quiet music-migration-transcode; then pass music.transcode "transcode running: $(jq -r '"seen \(.seen) converted \(.converted) copied \(.copied) failed \(.failed)"' /var/lib/music-opus/progress.json 2>/dev/null)"
+    else warn music.transcode "transcode neither running nor complete (journalctl -u music-migration-transcode)"; fi
+    n=$(wc -l < /var/lib/music-opus/errors.txt 2>/dev/null || echo 0); (( n == 0 )) && pass music.errors "no conversion errors" || warn music.errors "$n entries in /var/lib/music-opus/errors.txt"
+    journalctl -u music-dataset -b --no-pager -o cat 2>/dev/null | grep -q 'CUTOVER PENDING' && warn music.cutover "music-dataset: cutover pending (docs/music-cutover.md step 3)"
+  fi
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
   if systemctl cat homelab-autofix.service >/dev/null 2>&1; then
     local ar; ar=$(sd homelab-autofix.service Result)

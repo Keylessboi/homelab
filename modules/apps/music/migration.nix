@@ -1,7 +1,9 @@
 # Music library migration state (declarative). While `homelab.music.migration.active` is true:
 #  - the old pool (`oldtank`) is imported read-only and its music is bind-mounted READ-ONLY over
-#    /tank/media/library/music (music-migration-mounts), while the real library is copied from it
-#    in the background onto tank/media (music-migration-rsync, resumable, marker on success);
+#    /tank/media/library/music (music-migration-mounts), while the new library is built from it in
+#    the background (music-migration-transcode: lossless stereo -> Opus VBR 192, everything else
+#    copied; resumable, marker on success) into its own dataset tank/media/music, mounted at the
+#    staging path until the cutover (modules/apps/music/opus.nix, docs/music-opus.md);
 #  - everything that writes into the library (or acts on it) is not started by boot or switch
 #    (wantedBy = [ ]); start them by hand only after the cutover;
 #  - slskd shares stay empty (see slskd.nix).
@@ -19,15 +21,15 @@ let
   musicSrc = "${oldAltroot}/extra/nfs-csi/data/media/music";
   musicDst = "/tank/media/library/music";
   mediaReal = "/mnt/tank-media-real";
-  musicReal = "${mediaReal}/library/music";
+  musicReal = "${mediaReal}/library/music";   # the plain directory (partial FLAC copy, deleted at the cutover)
   mediaUid = "1000";
   mediaGid = "1001";
-  marker = "/var/lib/music-migration/copy-complete";
-  rsyncLog = "/root/music-rsync.log";
+  marker = "/var/lib/music-migration/transcode-complete";
+  staging = config.homelab.music.opus.stagingMount;
 
   zfs = "${config.boot.zfs.package}/bin/zfs";
   zpool = "${config.boot.zfs.package}/bin/zpool";
-  tools = lib.makeBinPath [ pkgs.util-linux pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gawk pkgs.rsync ];
+  tools = lib.makeBinPath [ pkgs.util-linux pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gawk ];
 
   mountsScript = pkgs.writeShellScript "music-migration-mounts" ''
     set -eu
@@ -80,25 +82,10 @@ let
     findmnt -rn -M ${musicDst} -o TARGET,SOURCE,OPTIONS
   '';
 
-  rsyncScript = pkgs.writeShellScript "music-migration-rsync" ''
-    set -eu
-    export PATH=${tools}
-    findmnt -rn -M ${mediaReal} >/dev/null || { echo "${mediaReal} not mounted" >&2; exit 1; }
-    [ -d ${musicSrc} ] && [ -n "$(find ${musicSrc} -mindepth 1 -maxdepth 1 -print -quit)" ] \
-      || { echo "source ${musicSrc} missing/empty" >&2; exit 1; }
-    [ "$(findmnt -rn -T ${musicReal} -o SOURCE)" = "$(findmnt -rn -M /tank/media -o SOURCE)" ] \
-      || { echo "dest ${musicReal} is not on tank/media" >&2; exit 1; }
-    # No --delete (apps are reading); --chown forces media regardless of the old gid.
-    rsync -aHAX --numeric-ids --chown=${mediaUid}:${mediaGid} --partial --partial-dir=.rsync-partial \
-      --info=stats2 --log-file=${rsyncLog} ${musicSrc}/ ${musicReal}/
-    install -d /var/lib/music-migration
-    date -u +%FT%TZ > ${marker}
-    echo "music copy pass finished OK; marker written"
-  '';
-
-  # Octo stays up during the migration: its /music (download target) points at the real new
-  # library on tank (the copy has no --delete, so new downloads survive), while octo-sonic and
-  # Navidrome keep reading the read-only overlay. New downloads show up in Navidrome after the cutover.
+  # Octo stays up during the migration: its /music (download target) points at the new Opus dataset
+  # on its staging mount (the transcode never deletes, so new downloads survive and are converted by
+  # music-opus-convert), while octo-sonic and Navidrome keep reading the read-only overlay. New
+  # downloads show up in Navidrome after the cutover.
   # Library writers (or jobs that act on the library): not started while migrating.
   writerServices = [
     "podman-cellarr" "podman-cellarr-sidecar" "podman-lidarr-downloader"
@@ -114,7 +101,7 @@ in
     default = true;
     description = ''
       The music library is still being migrated from the old pool: overlay it read-only, copy it in
-      the background, keep the library writers off and the slskd shares empty. Set to false at the
+      the background (into its own dataset), keep the library writers off and the slskd shares empty. Set to false at the
       cutover (docs/music-cutover.md).
     '';
   };
@@ -138,35 +125,40 @@ in
         };
       };
 
-      music-migration-rsync = {
-        description = "Copy the music library from the old pool (resumable, low priority)";
+      music-migration-transcode = {
+        description = "Build the Opus library from the old pool (lossless -> Opus VBR 192, resumable, idle priority)";
         wantedBy = [ "multi-user.target" ];
-        requires = [ "music-migration-mounts.service" ];
-        after = [ "music-migration-mounts.service" ];
+        requires = [ "music-migration-mounts.service" "music-dataset.service" ];
+        after = [ "music-migration-mounts.service" "music-dataset.service" ];
+        # A deploy must never stop, restart or double-start the run: systemd keeps one instance,
+        # the marker stops it from starting again once finished, music-opus holds a flock as well.
         restartIfChanged = false;
         stopIfChanged = false;
         unitConfig = {
           ConditionPathExists = "!${marker}";
+          ConditionPathIsMountPoint = staging;
           StartLimitIntervalSec = 0;
         };
         serviceConfig = {
           Type = "simple";
-          ExecStart = rsyncScript;
+          ExecStart = "${config.homelab.music.opus.package}/bin/music-opus mirror ${musicSrc} ${staging} --workers ${toString config.homelab.music.opus.workers}";
           Restart = "on-failure";
           RestartSec = 120;
-          Nice = 15;
+          Nice = 19;
           IOSchedulingClass = "idle";
-          StateDirectory = "music-migration";
+          CPUSchedulingPolicy = "batch";
+          MemoryMax = "6G";
+          StateDirectory = [ "music-migration" "music-opus" ];
         };
       };
     } // lib.genAttrs writerServices (_: { wantedBy = lib.mkForce [ ]; })
       // lib.genAttrs [ "podman-octo" "podman-octo-sonic" ] (_: {
-        after = [ "music-migration-mounts.service" ];
-        requires = [ "music-migration-mounts.service" ];
+        after = [ "music-migration-mounts.service" "music-dataset.service" ];
+        requires = [ "music-migration-mounts.service" "music-dataset.service" ];
       });
 
     virtualisation.oci-containers.containers.octo.volumes = lib.mkForce [
-      "${musicReal}:/music"
+      "${staging}:/music"
       "/tank/media:/data"
       "/srv/apps/octo/config:/app/config"
     ];

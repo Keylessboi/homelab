@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Image codec trials</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1c1f24;--mut:#6b7280;--line:#e2e5ea;--ac:#2563eb;--ok:#16a34a;--warn:#d97706;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e6e8eb;--mut:#8b93a1;--line:#2a2f38;--ac:#60a5fa;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;flex-wrap:wrap;gap:8px}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+a{color:var(--ac)}main{padding:0 12px 24px;display:grid;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+button,select{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.view{overflow:auto;max-width:100%;border:1px solid var(--line);background:#000;position:relative}
+.view img{display:block;image-rendering:pixelated}
+.stack{position:relative;display:inline-block}.stack img.top{position:absolute;left:0;top:0}
+table{width:100%;border-collapse:collapse;display:block;overflow-x:auto}td,th{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.n,th.n{text-align:right}tr.sel{background:var(--line)}tr.v{cursor:pointer}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+input[type=range]{width:100%}
+</style></head><body>
+<header><h1>Image codec trials</h1><span><a href="/">Dashboard</a> - <span class="mut">evidence only, nothing is replaced</span></span></header>
+<main>
+<section class="card"><h2>Photo</h2><div class="bar" id="photos"></div><div class="mut" id="pinfo"></div><img id="ov" alt="overview" style="max-width:100%;border:1px solid var(--line);margin-top:6px"></section>
+<section class="card"><h2>Compare at 1:1</h2>
+<div class="bar"><label>Variant B <select id="vsel"></select></label>
+<label>Crop <select id="csel"></select></label>
+<label>Zoom <select id="zsel"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option></select></label></div>
+<div class="bar"><button id="m-flip" class="on">Click to toggle A/B</button><button id="m-slide">Slider</button><button id="m-diff">Amplified difference</button><button id="m-blind">Blind test</button></div>
+<div id="status" class="mut"></div>
+<div class="view" id="view"><div class="stack" id="stack"><img id="imgA" alt=""><img id="imgB" class="top" alt=""></div></div>
+<input type="range" id="slider" min="0" max="100" value="50" style="display:none">
+<div id="blind" style="display:none"><div class="bar"><span>Which one is the ORIGINAL?</span><button data-g="1">1</button><button data-g="2">2</button><button data-g="0">cannot tell</button></div><div id="bres" class="mut"></div></div>
+</section>
+<section class="card"><h2>Metrics</h2><div class="mut">SSIMULACRA2: higher is better (90+ is visually transparent for most viewers, 70 is "high quality"). Butteraugli: lower is better (under 1.0 is usually invisible, when present). Saved is relative to the original file.</div><table id="mt"></table></section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+function el(t,x,c){const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e}
+function kb(b){return b>=1048576?(b/1048576).toFixed(2)+" MiB":(b/1024).toFixed(0)+" KiB"}
+let M=null,cur=null,vB=null,ci=0,mode="flip",showB=false,blind=null,score={n:0,ok:0};
+function url(id,name,suffix){return "/trials/img/"+id+"/view/"+encodeURIComponent(name)+suffix}
+function setSrc(){
+  if(!cur)return;
+  const z=+$("zsel").value,A=cur.variants[0];
+  const a=url(cur.id,A.name,".c"+ci+".png"),b=url(cur.id,vB.name,".c"+ci+".png");
+  const c=cur.crops[ci],sz=c.size*z;
+  for(const i of [$("imgA"),$("imgB")]){i.style.width=sz+"px";i.style.height=sz+"px"}
+  if(blind){$("imgA").src=blind.first===1?a:b;$("imgB").src=blind.first===1?b:a}
+  else{$("imgA").src=a;$("imgB").src=b}
+  $("imgB").style.display=mode==="slide"||mode==="flip"||blind?"block":"none";
+  apply();
+}
+function apply(){
+  const B=$("imgB");$("imgB").style.clipPath="";$("imgB").style.filter="";$("imgB").style.mixBlendMode="";
+  $("slider").style.display=mode==="slide"&&!blind?"block":"none";
+  if(blind){B.style.opacity=showB?1:0;$("status").textContent="Blind: showing "+(showB?"2":"1")+" (click the image to switch)";return}
+  if(mode==="flip"){B.style.opacity=showB?1:0;$("status").textContent="Showing "+(showB?"B: "+vB.name:"A: original")+" (click to toggle)"}
+  else if(mode==="slide"){B.style.opacity=1;B.style.clipPath="inset(0 0 0 "+$("slider").value+"%)";$("status").textContent="A original (left) | B "+vB.name+" (right)"}
+  else if(mode==="diff"){B.style.opacity=1;B.style.mixBlendMode="difference";$("imgA").parentNode.style.filter="brightness(8)";$("status").textContent="Absolute difference x8 (black = identical)";return}
+  $("imgA").parentNode.style.filter="";
+}
+function setMode(m){mode=m;showB=false;blind=null;$("blind").style.display="none";
+  for(const k of["flip","slide","diff","blind"])$("m-"+k).classList.toggle("on",k===m);
+  if(m==="blind")startBlind();setSrc()}
+function startBlind(){blind={first:Math.random()<.5?1:2};showB=false;$("blind").style.display="block";$("bres").textContent="Score "+score.ok+"/"+score.n}
+function guess(g){
+  const orig=blind.first===1?1:2;score.n++;if(+g===orig)score.ok++;
+  $("bres").textContent=(+g===0?"Cannot tell. ":+g===orig?"Correct. ":"Wrong. ")+"Original was "+orig+", the other was "+vB.name+". Score "+score.ok+"/"+score.n+" (a cannot-tell counts as a miss).";
+  blind={first:Math.random()<.5?1:2};showB=false;setSrc();$("status").textContent="New blind pair loaded (names stay hidden until you answer)";
+}
+function pickPhoto(i){
+  cur=M.images[i];
+  for(const [k,b] of [...$("photos").children].entries())b.classList.toggle("on",k===i);
+  $("pinfo").textContent=cur.source.toUpperCase()+" source, "+cur.width+"x"+cur.height+", "+kb(cur.orig_size);
+  $("ov").src=url(cur.id,cur.variants[0].name,".ov.jpg");
+  const vs=$("vsel");vs.replaceChildren();
+  for(const v of cur.variants.slice(1))vs.add(new Option(v.name,v.name));
+  const j=cur.variants.find(v=>v.name==="jxl-d1.0");if(j)vs.value="jxl-d1.0";
+  const cs=$("csel");cs.replaceChildren();cur.crops.forEach((c,i)=>cs.add(new Option((i+1)+": "+c.why,i)));
+  ci=0;vB=cur.variants.find(v=>v.name===vs.value);table();setSrc();
+}
+function table(){
+  const t=$("mt"),h=el("tr");
+  for(const x of["variant","size","saved","SSIMULACRA2","butteraugli","enc s","dec s","note"])h.append(el("th",x,x==="note"||x==="variant"?"":"n"));
+  const rows=cur.variants.map(v=>{const r=el("tr",null,"v"+(vB&&v.name===vB.name?" sel":""));
+    r.append(el("td",v.name+(v.learned?" (learned)":"")),el("td",kb(v.size),"n"),el("td",v.name==="original"?"-":v.saved_pct+"%","n"),
+      el("td",v.ssim2==null?"-":v.ssim2.toFixed(1),"n"),el("td",v.butter==null?"-":v.butter.toFixed(2),"n"),
+      el("td",v.enc_s==null?"-":String(v.enc_s),"n"),el("td",v.dec_s==null?"-":String(v.dec_s),"n"),el("td",v.note||"","mut"));
+    r.onclick=()=>{if(v.name==="original")return;$("vsel").value=v.name;vB=v;table();setSrc()};return r});
+  t.replaceChildren(h,...rows);
+}
+async function init(){
+  const r=await fetch("/api/trials");
+  if(!r.ok){$("pinfo").textContent="error HTTP "+r.status;return}
+  M=await r.json();
+  if(!M.images||!M.images.length){$("pinfo").textContent="No trial results yet.";return}
+  M.images.forEach((im,i)=>{const b=el("button","Photo "+im.id+" ("+im.source+")");b.onclick=()=>pickPhoto(i);$("photos").append(b)});
+  $("vsel").onchange=()=>{vB=cur.variants.find(v=>v.name===$("vsel").value);table();setSrc()};
+  $("csel").onchange=()=>{ci=+$("csel").value;setSrc()};
+  $("zsel").onchange=setSrc;
+  $("slider").oninput=apply;
+  $("stack").onclick=()=>{if(mode==="flip"||blind){showB=!showB;apply()}};
+  for(const k of["flip","slide","diff","blind"])$("m-"+k).onclick=()=>setMode(k);
+  for(const b of $("blind").querySelectorAll("button"))b.onclick=()=>guess(b.dataset.g);
+  pickPhoto(0);
+}
+init();
+</script></body></html>

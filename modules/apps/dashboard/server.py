@@ -13,6 +13,7 @@ import secrets
 import subprocess
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("DASH_PORT", "8097"))
@@ -22,6 +23,8 @@ APPS = json.loads(os.environ.get("DASH_APPS", '["other"]'))
 MOUNTS = json.loads(os.environ.get("DASH_MOUNTS", '["/"]'))
 HTML_PATH = os.environ.get("DASH_HTML", "index.html")
 STATE = os.environ.get("DASH_STATE", "/var/lib/homelab-dashboard")
+TRIALS_DIR = os.environ.get("DASH_TRIALS", "/var/lib/homelab-dashboard-trials")
+TRIALS_HTML = os.environ.get("DASH_TRIALS_HTML", "trials.html")
 ZFS = os.environ.get("DASH_ZFS", "zfs")
 SCAN_FILE = os.environ.get("DASH_SCAN", "/var/lib/homelab-storage-scan/storage.json")
 ZPOOL = os.environ.get("DASH_ZPOOL", "zpool")
@@ -469,7 +472,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", cache="no-store"):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         elif isinstance(body, str):
@@ -477,12 +480,12 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                         "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
                          "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
@@ -502,6 +505,13 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/":
             self.send(200, rd(HTML_PATH, "missing page"), "text/html")
+        elif path == "/trials":
+            self.send(200, rd(TRIALS_HTML, "missing page"), "text/html")
+        elif path == "/api/trials":
+            body = rd(os.path.join(TRIALS_DIR, "images", "manifest.json"))
+            self.send(200, body if body else {"images": []})
+        elif path.startswith("/trials/img/"):
+            self.trial_file(path)
         elif path == "/api":
             d = dict(snapshot())
             d["complaints"] = load_complaints()[:100]
@@ -509,6 +519,21 @@ class H(BaseHTTPRequestHandler):
             self.send(200, d)
         else:
             self.send(404, {"error": "not found"})
+
+    def trial_file(self, path):
+        m = re.fullmatch(r"/trials/img/(\d{1,3})/view/([A-Za-z0-9._~%-]{1,80}\.(?:png|jpg))", path)
+        if not m:
+            return self.send(404, {"error": "not found"})
+        name = urllib.parse.unquote(m.group(2))
+        if "/" in name or name.startswith(".") or not re.fullmatch(r"[A-Za-z0-9._~-]+", name):
+            return self.send(404, {"error": "not found"})
+        fp = os.path.join(TRIALS_DIR, "images", m.group(1), "view", name)
+        try:
+            with open(fp, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self.send(404, {"error": "not found"})
+        self.send(200, data, "image/png" if name.endswith(".png") else "image/jpeg", cache="private, max-age=600")
 
     def do_POST(self):
         user = self.admin()

@@ -25,6 +25,15 @@ podman containers by CPU and memory) plus a complaint form.
   busy % from `/proc/diskstats`. ZFS writes are issued by kernel threads, so per-service write numbers understate;
   the per-disk lines show the real load.
 
+## Trials page (`/trials`)
+Admin-only page (same auth) for judging lossy image codecs on a few of the owner's photos. Evidence only:
+nothing is replaced or deleted. Results live in `/var/lib/homelab-dashboard-trials/images/` (created by a
+tmpfiles rule, owned by the admin user): `manifest.json` plus per photo a `view/` directory of 1:1 crops and an
+overview per variant. The backend serves only `/api/trials` (the manifest) and `/trials/img/<n>/view/<file>`
+behind the same authentication; there are no static public paths. The viewer offers click-to-toggle A/B, a
+slider, an amplified difference view and a blind test (random order, names hidden until you answer).
+The photos, bitstreams and scores are personal data and stay on the server only, not in this repo.
+
 ## Authentik side (manual, one time)
 Every protected host has its own proxy provider on the embedded outpost, so `dash.<domain>` is not
 covered until you add one (before that the outpost answers 404 for the host and Caddy returns an error):
