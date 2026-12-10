@@ -104,7 +104,7 @@ emit() {  # emit STATUS NAME DETAIL
   c "$col"; printf '%-4s' "$st"; c 0; printf ' %-26s %s\n' "$name" "$det"
 }
 pass() { emit PASS "$@"; }; MIG=0; systemctl cat music-migration-mounts.service >/dev/null 2>&1 && MIG=1   # homelab.music.migration.active
-MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader|octo|octo-sonic|octo-yt-dlp-shim)|http\.octo.*|cellarr\..*|beets\..*|subsonic\.octo\..*|navidrome\.songs|timer\.(seed-reaper|soulseek-cleanup|qbit-stalled-reaper|qbit-dead-pruner|qbit-protected-forcestart|lidarr-slskd-stale-reaper|beets-import))$'
+MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader|octo|octo-sonic|octo-yt-dlp-shim)|http\.octo.*|cellarr\..*|beets\..*|subsonic\.octo\..*|octo\.ping|navidrome\.songs|timer\.(seed-reaper|soulseek-cleanup|qbit-stalled-reaper|qbit-dead-pruner|qbit-protected-forcestart|lidarr-slskd-stale-reaper|beets-import))$'
 # During the music migration the library writers/stack are off by design: report them as WARN, not FAIL.
 fail() { if (( MIG )) && [[ $1 =~ $MIG_OFF_RE ]]; then emit WARN "$1" "off by design during music migration: ${*:2}"; else emit FAIL "$@"; fi; }; warn() { emit WARN "$@"; }; skip() { emit SKIP "$@"; }
 hdr() { CUR_SEC=$1; printf '\n'; c 1; printf '== %s ==\n' "$1"; c 0; }
@@ -781,7 +781,7 @@ sec_backup() {
   local db a f
   for db in immich vaultwarden authentik; do
     timer_check "backup.timer.$db" "postgresqlBackup-$db" 100800
-    f=/tank/backups/postgres/$db.sql.zst
+    f=/tank/backups/postgres/$db.sql.zstd
     if [[ -s $f ]]; then
       a=$(( now - $(stat -c %Y "$f") ))
       if (( a > 180000 )); then fail "backup.dump.$db" "newest dump is $(human_age $a) old"
@@ -793,7 +793,7 @@ sec_backup() {
       fi
     elif [[ -z $(systemctl show "postgresqlBackup-$db" -p InactiveExitTimestamp --value 2>/dev/null) ]]; then
       warn "backup.dump.$db" "no dump yet: the service has not run since boot (first run at 02:30); re-check after it"
-    else fail "backup.dump.$db" "no dump at /tank/backups/postgres/$db.sql.zst"; fi
+    else fail "backup.dump.$db" "no dump at /tank/backups/postgres/$db.sql.zstd"; fi
   done
 }
 
