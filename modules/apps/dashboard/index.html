@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homelab dashboard</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1c1f24;--mut:#6b7280;--line:#e2e5ea;--ac:#2563eb;--ok:#16a34a;--warn:#d97706;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e6e8eb;--mut:#8b93a1;--line:#2a2f38;--ac:#60a5fa;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;flex-wrap:wrap;gap:4px}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+main{display:grid;gap:12px;padding:0 12px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.mut{color:var(--mut)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:2px 0 6px}.bar>i{display:block;height:100%;background:var(--ac)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:2px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+td.n,th.n{text-align:right;white-space:nowrap}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+label{display:block;margin:8px 0 2px}textarea,select,button{width:100%;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-top:10px;cursor:pointer}
+.c{border-top:1px solid var(--line);padding:6px 0}.tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:8px}
+.wide{grid-column:1/-1}
+</style></head><body>
+<header><h1>Homelab dashboard</h1><span class="mut" id="meta">loading</span></header>
+<main>
+<section class="card"><h2>Host</h2><div id="host"></div></section>
+<section class="card"><h2>Disks</h2><div id="disks"></div></section>
+<section class="card"><h2>Top by CPU</h2><table id="tcpu"></table></section>
+<section class="card"><h2>Top by memory</h2><table id="tmem"></table></section>
+<section class="card"><h2>Report a problem</h2>
+<form id="f"><label for="t">What is wrong</label><textarea id="t" maxlength="2000" required></textarea>
+<label for="a">Which app</label><select id="a"></select>
+<label for="s">How bad</label><select id="s"><option>annoying</option><option>broken</option><option>urgent</option></select>
+<button type="submit">Send</button><div id="fm" class="mut"></div></form></section>
+<section class="card"><h2>Complaints</h2><div id="cl"></div></section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+function el(tag,txt,cls){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
+function gb(b){if(b==null)return"?";const u=["B","KiB","MiB","GiB","TiB"];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i>1?1:0)+" "+u[i]}
+function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+h+"h "+m+"m"}
+function cls(p){return p>90?"bad":p>75?"warn":"ok"}
+function row(k,v,c){const r=el("div",null,"row");r.append(el("span",k,"mut"),el("span",v,c));return r}
+function bar(p){const b=el("div",null,"bar"),i=el("i");i.style.width=Math.min(100,Math.max(0,p))+"%";b.append(i);return b}
+function fill(node,kids){node.replaceChildren(...kids)}
+function table(node,rows,unit){
+  const h=el("tr");h.append(el("th","name"),el("th","kind"),el("th",unit,"n"));
+  fill(node,[h,...rows])}
+function render(d){
+  $("meta").textContent=d.user+" - up "+dur(d.uptime)+" - "+new Date(d.time*1000).toLocaleTimeString();
+  const m=d.mem,k=[];
+  k.push(row("CPU ("+d.ncpu+" threads)",d.cpu.toFixed(1)+" %",cls(d.cpu)),bar(d.cpu));
+  k.push(row("Load 1/5/15",d.load.join(" / ")));
+  const mp=100*m.used/m.total;
+  k.push(row("RAM used",gb(m.used)+" / "+gb(m.total),cls(mp)),bar(mp));
+  if(m.arc)k.push(row("ZFS ARC",gb(m.arc.size)+(m.arc.max?" / max "+gb(m.arc.max):"")));
+  if(m.swap_total)k.push(row("Swap",gb(m.swap_used)+" / "+gb(m.swap_total)));
+  for(const t of d.temps)k.push(row(t.chip+" "+t.label,t.c.toFixed(0)+" C",t.c>85?"bad":t.c>70?"warn":"ok"));
+  if(d.failed)k.push(row("Failed units",d.failed.length?d.failed.join(", "):"none",d.failed.length?"bad":"ok"));
+  fill($("host"),k);
+  const dk=[];
+  for(const x of d.disks){const p=100*x.used/x.total;dk.push(row(x.mount,gb(x.used)+" / "+gb(x.total),cls(p)),bar(p))}
+  for(const p of d.pools||[])dk.push(row("pool "+p.name,p.health+" ("+p.cap+" full)",p.health==="ONLINE"?"ok":"bad"));
+  fill($("disks"),dk);
+  table($("tcpu"),d.top_cpu.map(p=>{const r=el("tr");r.append(el("td",p.name),el("td",p.kind,"mut"),el("td",p.cpu.toFixed(1)+" %","n"));return r}),"CPU (1 core=100%)");
+  table($("tmem"),d.top_mem.map(p=>{const r=el("tr");r.append(el("td",p.name),el("td",p.kind,"mut"),el("td",gb(p.mem),"n"));return r}),"memory");
+  const sel=$("a");
+  if(!sel.options.length)for(const a of d.apps)sel.add(new Option(a,a));
+  const cl=d.complaints.map(c=>{const b=el("div",null,"c"),h=el("div");
+    h.append(el("span",c.status,"tag "+(c.status==="open"?"warn":c.status==="resolved"?"ok":"mut")),el("span"," "+c.app+" / "+c.severity+" - "+c.submitter+" - "+c.ts,"mut"));
+    b.append(h,el("div",c.text));if(c.note)b.append(el("div","Note: "+c.note,"mut"));return b});
+  fill($("cl"),cl.length?cl:[el("div","None yet.","mut")]);
+}
+let timer=null,busy=false;
+async function load(){
+  if(busy||document.hidden)return;busy=true;
+  try{const r=await fetch("/api",{credentials:"same-origin"});
+    if(!r.ok)throw new Error("HTTP "+r.status);render(await r.json())}
+  catch(e){$("meta").textContent="error: "+e.message}
+  busy=false}
+function start(){load();clearInterval(timer);timer=setInterval(load,10000)}
+document.addEventListener("visibilitychange",()=>{document.hidden?clearInterval(timer):start()});
+$("f").addEventListener("submit",async ev=>{
+  ev.preventDefault();$("fm").textContent="sending";
+  try{const r=await fetch("/api/complaints",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({text:$("t").value,app:$("a").value,severity:$("s").value})});
+    const j=await r.json();
+    if(r.ok){$("t").value="";$("fm").textContent="sent";load()}else $("fm").textContent=j.error||"failed"}
+  catch(e){$("fm").textContent="failed: "+e.message}});
+start();
+</script></body></html>

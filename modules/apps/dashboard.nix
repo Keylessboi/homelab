@@ -1,0 +1,98 @@
+# Admin dashboard + complaint form at dash.<domain>. One stdlib-only Python backend on
+# 127.0.0.1 (see dashboard/server.py), computed on request with a ~3 s cache, no background work.
+# Access: Authentik forward auth (l.protectedSite, no bypass paths) AND the backend itself
+# requires the X-Authentik-Groups header to contain the admin group. Complaints are appended
+# to /var/lib/homelab-dashboard/complaints.jsonl; the on-server Claude reads them with
+# `homelab-complaints` (docs/dashboard.md). The Authentik side needs a proxy provider for the
+# dash host (docs/dashboard.md).
+{ config, lib, pkgs, ... }:
+let
+  l = import ./lib.nix { inherit lib; };
+  cfg = config.homelab.dashboard;
+  domain = config.homelab.apps.domain;
+  host = "dash.${domain}";
+
+  server = pkgs.writers.writePython3Bin "homelab-dashboard" { doCheck = false; }
+    (builtins.readFile ./dashboard/server.py);
+  cli = pkgs.writers.writePython3Bin "homelab-complaints" { doCheck = false; }
+    (builtins.readFile ./dashboard/complaints.py);
+in
+{
+  options.homelab.dashboard = {
+    adminGroup = lib.mkOption {
+      type = lib.types.str;
+      default = "authentik Admins";
+      description = "Authentik group allowed to use the dashboard (checked by the backend).";
+    };
+    port = lib.mkOption { type = lib.types.port; default = 8097; };
+    apps = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "authentik" "vaultwarden" "immich" "notesnook" "files" "navidrome" "cellarr"
+        "octo" "qui" "qbittorrent" "slskd" "beets" "dashboard" "network" "other"
+      ];
+      description = "Choices of the 'which app' field of the complaint form.";
+    };
+    mountpoints = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "/" "/nix" "/var" "/srv/apps" "/srv/scratch" "/tank" "/tank/media" "/tank/apps" "/tank/backups" ];
+      description = "Mountpoints shown in the disk view (missing ones are skipped).";
+    };
+  };
+
+  config = {
+    systemd.services.homelab-dashboard = {
+      description = "Homelab admin dashboard";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      environment = {
+        DASH_PORT = toString cfg.port;
+        DASH_HOST = host;
+        DASH_ADMIN_GROUP = cfg.adminGroup;
+        DASH_APPS = builtins.toJSON cfg.apps;
+        DASH_MOUNTS = builtins.toJSON cfg.mountpoints;
+        DASH_HTML = "${./dashboard/index.html}";
+        DASH_STATE = "/var/lib/homelab-dashboard";
+        DASH_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
+        DASH_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
+      };
+      serviceConfig = {
+        ExecStart = "${server}/bin/homelab-dashboard";
+        DynamicUser = true;
+        StateDirectory = "homelab-dashboard";
+        StateDirectoryMode = "0750";
+        Restart = "on-failure";
+        Nice = 10;
+        MemoryMax = "64M";
+        CPUQuota = "10%";
+        TasksMax = 32;
+        # Hardening (PrivateDevices stays off: zpool needs /dev/zfs; /proc must stay whole).
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+        SystemCallFilter = [ "@system-service" "~@privileged" "~@resources" ];
+        SystemCallArchitectures = "native";
+        UMask = "0027";
+      };
+    };
+
+    environment.systemPackages = [ cli ];
+
+    services.caddy.virtualHosts.${host}.extraConfig = l.protectedSite {
+      upstream = "127.0.0.1:${toString cfg.port}";
+    };
+  };
+}

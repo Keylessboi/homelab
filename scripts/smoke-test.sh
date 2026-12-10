@@ -37,11 +37,11 @@ FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but f
 # Loopback-only app ports (must NOT listen on a wildcard address)
 LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
-STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
-AUTH_HOSTS="lidarr navidrome qui octo"                 # protectedSite users (forward auth)
+STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
+AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite users (forward auth)
 # Containers (podman-<name>.service); optional custom ones in custom-containers.nix are off.
 CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
-NATIVE_UNITS="postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
+NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
 
 DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1
 ORIG_ARGS=("$@")  # the parse loop below shifts "$@" away; keep a copy for the nix-shell re-exec
@@ -622,6 +622,15 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
     code=$(hc "$B" "$CL/api/v1/queue/status" "$H"); [[ $code == 200 ]] && { er=$(jq -r '(.errors // 0) + (.unknownErrors // 0)' "$B"); [[ $er == 0 ]] && pass cellarr.queue "import queue has no errors" || warn cellarr.queue "$er queue items in error state (stuck imports?)"; }
   else warn cellarr.status "TODO: lidarr-api/LIDARR_API_KEY not readable"; fi
   code=$(hc "$B" "http://127.0.0.1:7476/" ); [[ $code =~ ^(200|30[1237]|401)$ ]] && pass qui.http "qui answers on 7476 ($code)" || fail qui.http "HTTP $code"
+
+  # ---- Dashboard (dashboard.nix): backend 127.0.0.1:8097, forward auth + admin-group check
+  local DH=http://127.0.0.1:8097
+  code=$(hc "$B" "$DH/api"); [[ $code == 403 ]] && pass dash.no-group "backend refuses requests without the admin group ($code)" || fail dash.no-group "backend /api without headers returned $code (expected 403)"
+  code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Adminsx'); [[ $code == 403 ]] && pass dash.wrong-group "non-admin group list refused ($code)" || fail dash.wrong-group "non-admin groups got HTTP $code"
+  code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Admins'); [[ $code == 200 ]] && jq -e '.cpu != null and (.disks|type=="array")' "$B" >/dev/null 2>&1 && pass dash.api "/api returns JSON for an admin header" || fail dash.api "/api with admin header: HTTP $code"
+  code=$(hc "$B" "$DH/api/complaints" "" -X POST -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{}'); [[ $code == 403 ]] && pass dash.csrf "POST with a foreign Origin refused ($code)" || fail dash.csrf "foreign-origin POST got HTTP $code"
+  code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "dash.$DOMAIN:443:127.0.0.1" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' "https://dash.$DOMAIN/api" 2>/dev/null)
+  [[ $code =~ ^(30[1237]|401)$ ]] && pass dash.spoof "forged admin headers from outside do not reach the backend ($code)" || fail dash.spoof "forged admin headers on https://dash.$DOMAIN/api got HTTP $code"
 
   # ---- qBittorrent (qbittorrent.nix; in the VPN namespace)
   local QB=http://$NS_ADDR:8080 qu=travis qp

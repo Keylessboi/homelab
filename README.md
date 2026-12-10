@@ -37,6 +37,7 @@ declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with s
 | Navidrome | `navidrome.` | `modules/apps/music/navidrome.nix` |
 | cellarr (music manager) | `lidarr.` | `modules/apps/music/cellarr.nix` |
 | Octo + octo-sonic | `octo.` | `modules/apps/music/octo.nix` |
+| Dashboard + complaint form (admins only) | `dash.` | `modules/apps/dashboard.nix` |
 | qui (qBittorrent UI) | `qui.` | `modules/apps/music/qui.nix` |
 | qBittorrent, slskd | VPN namespace only (AirVPN WireGuard, kill switch) | `modules/apps/music/{qbittorrent,slskd,vpn}.nix` |
 | beets, FlareSolverr, yt-dlp shim + bgutil | internal | `modules/apps/music/` |

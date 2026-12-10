@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""homelab dashboard backend: stdlib only, computes on request, no background work.
+
+Config comes from the environment (set by modules/apps/dashboard.nix):
+DASH_PORT, DASH_HOST, DASH_ADMIN_GROUP, DASH_APPS (json list), DASH_MOUNTS (json list),
+DASH_HTML, DASH_STATE, DASH_ZPOOL, DASH_SYSTEMCTL.
+"""
+import fcntl
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = int(os.environ.get("DASH_PORT", "8097"))
+HOST = os.environ.get("DASH_HOST", "dash.invalid")
+ADMIN_GROUP = os.environ.get("DASH_ADMIN_GROUP", "authentik Admins")
+APPS = json.loads(os.environ.get("DASH_APPS", '["other"]'))
+MOUNTS = json.loads(os.environ.get("DASH_MOUNTS", '["/"]'))
+HTML_PATH = os.environ.get("DASH_HTML", "index.html")
+STATE = os.environ.get("DASH_STATE", "/var/lib/homelab-dashboard")
+ZPOOL = os.environ.get("DASH_ZPOOL", "zpool")
+SYSTEMCTL = os.environ.get("DASH_SYSTEMCTL", "systemctl")
+COMPLAINTS = os.path.join(STATE, "complaints.jsonl")
+CGROOT = "/sys/fs/cgroup"
+
+CACHE_TTL = 3.0
+STALE = 60.0            # previous sample older than this: take a fresh short delta
+MAX_BODY = 8192
+MAX_TEXT = 2000
+MAX_FILE = 5 * 1024 * 1024
+RATE_N, RATE_WINDOW = 10, 3600
+SEVERITIES = ("annoying", "broken", "urgent")
+
+lock = threading.Lock()
+cache = {"t": 0.0, "data": None}
+prev = {"t": 0.0, "cpu": None, "cg": None}
+slow = {}               # name -> (t, value) for zpool/failed units
+
+
+def rd(path, default=None):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def read_cpu():
+    line = (rd("/proc/stat", "cpu 0 0 0 0") or "").splitlines()[0].split()[1:]
+    v = [int(x) for x in line]
+    return sum(v[:8]), v[3] + (v[4] if len(v) > 4 else 0)   # total, idle+iowait
+
+
+def cg_usage(path):
+    for ln in (rd(path + "/cpu.stat", "") or "").splitlines():
+        if ln.startswith("usage_usec"):
+            return int(ln.split()[1])
+    return None
+
+
+ctr_names = {}          # container id -> name (learned from conmon command lines)
+
+
+def learn_names():
+    """podman-<name>.service holds conmon, whose argv has `-c <id> ... -n <name>`."""
+    base = os.path.join(CGROOT, "system.slice")
+    try:
+        units = [u for u in os.listdir(base) if u.startswith("podman-") and u.endswith(".service")]
+    except OSError:
+        return
+    for u in units:
+        for pid in (rd(os.path.join(base, u, "cgroup.procs"), "") or "").split():
+            args = (rd("/proc/%s/cmdline" % pid, "") or "").split("\0")
+            if "conmon" in args[0] and "-c" in args and "-n" in args:
+                try:
+                    ctr_names[args[args.index("-c") + 1]] = args[args.index("-n") + 1]
+                except IndexError:
+                    pass
+
+
+def cg_entries():
+    """List (key, kind, name, path) for service and container cgroups."""
+    out, unknown = [], False
+    for sl in ("system.slice", "machine.slice", "user.slice"):
+        base = os.path.join(CGROOT, sl)
+        try:
+            names = os.listdir(base)
+        except OSError:
+            continue
+        if sl == "user.slice":
+            out.append((sl, "service", "user sessions", base))
+            continue
+        for n in names:
+            p = os.path.join(base, n)
+            if n.startswith("libpod-") and n.endswith(".scope"):
+                cid = n[7:-6]
+                if cid not in ctr_names:
+                    unknown = True
+                out.append((n, "container", cid, p))
+            elif n.startswith("podman-") and n.endswith(".service"):
+                continue    # conmon only; the container itself is the libpod scope
+            elif n.endswith(".service"):
+                out.append((n, "service", n[:-8], p))
+    if unknown:
+        learn_names()
+    return [(k, kind, ctr_names.get(nm, nm[:12]) if kind == "container" else nm, p)
+            for k, kind, nm, p in out]
+
+
+def sample():
+    cg = {}
+    for key, kind, name, p in cg_entries():
+        u = cg_usage(p)
+        if u is not None:
+            cg[key] = (u, kind, name, p)
+    return time.time(), read_cpu(), cg
+
+
+def cached_slow(key, ttl, fn):
+    now = time.time()
+    t, v = slow.get(key, (0, None))
+    if now - t > ttl:
+        try:
+            v = fn()
+        except Exception:
+            v = None
+        slow[key] = (now, v)
+    return v
+
+
+def zpools():
+    r = subprocess.run([ZPOOL, "list", "-H", "-o", "name,health,size,alloc,cap"],
+                       capture_output=True, text=True, timeout=5)
+    if r.returncode != 0:
+        return None
+    return [dict(zip(("name", "health", "size", "alloc", "cap"), ln.split("\t")))
+            for ln in r.stdout.splitlines() if ln]
+
+
+def failed_units():
+    r = subprocess.run([SYSTEMCTL, "--failed", "--output=json", "--no-pager"],
+                       capture_output=True, text=True, timeout=5)
+    if r.returncode != 0:
+        return None
+    return [u.get("unit") for u in json.loads(r.stdout or "[]")]
+
+
+def meminfo():
+    m = {}
+    for ln in (rd("/proc/meminfo", "") or "").splitlines():
+        k, _, v = ln.partition(":")
+        m[k] = int(v.split()[0]) * 1024
+    return m
+
+
+def arc():
+    d = {}
+    for ln in (rd("/proc/spl/kstat/zfs/arcstats", "") or "").splitlines()[2:]:
+        p = ln.split()
+        if len(p) == 3 and p[0] in ("size", "c_max"):
+            d[p[0]] = int(p[2])
+    return {"size": d.get("size"), "max": d.get("c_max")} if d else None
+
+
+def temps():
+    out = []
+    base = "/sys/class/hwmon"
+    try:
+        dirs = sorted(os.listdir(base))
+    except OSError:
+        return out
+    for d in dirs:
+        p = os.path.join(base, d)
+        name = (rd(p + "/name", d) or d).strip()
+        for f in sorted(os.listdir(p)):
+            if re.fullmatch(r"temp\d+_input", f):
+                v = rd(os.path.join(p, f))
+                if v and v.strip().lstrip("-").isdigit():
+                    lab = (rd(os.path.join(p, f.replace("_input", "_label")), "") or "").strip()
+                    out.append({"chip": name, "label": lab or f[:-6], "c": int(v) / 1000.0})
+    return out
+
+
+def disks():
+    out, seen = [], set()
+    for m in MOUNTS:
+        try:
+            s = os.statvfs(m)
+            dev = os.stat(m).st_dev
+        except OSError:
+            continue
+        if (dev, s.f_blocks) in seen or not s.f_blocks:
+            continue
+        seen.add((dev, s.f_blocks))
+        tot = s.f_blocks * s.f_frsize
+        free = s.f_bavail * s.f_frsize
+        out.append({"mount": m, "total": tot, "used": tot - free})
+    return out
+
+
+def compute():
+    t1, cpu1, cg1 = sample()
+    if prev["cpu"] is None or t1 - prev["t"] > STALE:
+        time.sleep(0.4)
+        p_t, p_cpu, p_cg = t1, cpu1, cg1
+        t1, cpu1, cg1 = sample()
+    else:
+        p_t, p_cpu, p_cg = prev["t"], prev["cpu"], prev["cg"]
+    prev.update(t=t1, cpu=cpu1, cg=cg1)
+    dt = max(t1 - p_t, 0.001)
+    dtot = cpu1[0] - p_cpu[0]
+    cpu_pct = 100.0 * (1 - (cpu1[1] - p_cpu[1]) / dtot) if dtot > 0 else 0.0
+    ncpu = os.cpu_count() or 1
+    procs = []
+    for key, (u, kind, name, path) in cg1.items():
+        pc = p_cg.get(key)
+        pct = 100.0 * max(u - pc[0], 0) / 1e6 / dt if pc else 0.0   # percent of one core
+        mem = rd(path + "/memory.current")
+        procs.append({"name": name, "kind": kind, "cpu": round(pct, 1),
+                      "mem": int(mem) if mem and mem.strip().isdigit() else 0})
+    top_cpu = sorted(procs, key=lambda x: -x["cpu"])[:10]
+    top_mem = sorted(procs, key=lambda x: -x["mem"])[:10]
+    mi = meminfo()
+    total = mi.get("MemTotal", 0)
+    avail = mi.get("MemAvailable", 0)
+    la = (rd("/proc/loadavg", "0 0 0") or "0 0 0").split()[:3]
+    up = float((rd("/proc/uptime", "0") or "0").split()[0])
+    fu = cached_slow("failed", 30, failed_units)
+    return {
+        "time": int(time.time()), "ncpu": ncpu,
+        "cpu": round(cpu_pct, 1), "load": [float(x) for x in la], "uptime": int(up),
+        "mem": {"total": total, "used": total - avail, "arc": arc(),
+                "swap_total": mi.get("SwapTotal", 0),
+                "swap_used": mi.get("SwapTotal", 0) - mi.get("SwapFree", 0)},
+        "temps": temps(), "disks": disks(),
+        "pools": cached_slow("zpool", 30, zpools),
+        "failed": fu,
+        "top_cpu": top_cpu, "top_mem": top_mem,
+        "apps": APPS, "host": HOST,
+    }
+
+
+def snapshot():
+    with lock:
+        if cache["data"] is None or time.time() - cache["t"] > CACHE_TTL:
+            cache["data"] = compute()
+            cache["t"] = time.time()
+        return cache["data"]
+
+
+# ---------------------------------------------------------------- complaints
+def load_complaints():
+    items, order = {}, []
+    try:
+        f = open(COMPLAINTS)
+    except OSError:
+        return []
+    with f:
+        for ln in f:
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or "id" not in r:
+                continue
+            if r.get("event") == "update":
+                c = items.get(r["id"])
+                if c:
+                    c["status"] = r.get("status", c["status"])
+                    c["note"] = r.get("note", "")
+                    c["resolved_at"] = r.get("ts")
+            elif r["id"] not in items:
+                items[r["id"]] = r
+                order.append(r["id"])
+    return [items[i] for i in reversed(order)]
+
+
+def add_complaint(user, app, sev, text):
+    os.makedirs(STATE, exist_ok=True)
+    fd = os.open(COMPLAINTS, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o640)
+    with os.fdopen(fd, "r+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        if os.fstat(f.fileno()).st_size > MAX_FILE:
+            return None, "complaint log is full"
+        cutoff = time.time() - RATE_WINDOW
+        n = 0
+        for c in load_complaints():
+            if c.get("submitter") == user and c.get("epoch", 0) > cutoff:
+                n += 1
+        if n >= RATE_N:
+            return None, "rate limit: %d complaints per hour" % RATE_N
+        rec = {"id": time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2),
+               "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "epoch": int(time.time()),
+               "submitter": user, "app": app, "severity": sev, "text": text, "status": "open"}
+        f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+        f.flush()
+        return rec, None
+
+
+# ---------------------------------------------------------------- http
+class H(BaseHTTPRequestHandler):
+    server_version = "dash"
+    sys_version = ""
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                         "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def admin(self):
+        groups = (self.headers.get("X-Authentik-Groups") or "").split("|")
+        user = self.headers.get("X-Authentik-Username") or ""
+        if ADMIN_GROUP in groups and user:
+            return user
+        self.send(403, {"error": "forbidden"})
+        return None
+
+    def do_GET(self):
+        user = self.admin()
+        if not user:
+            return
+        path = self.path.split("?")[0]
+        if path == "/":
+            self.send(200, rd(HTML_PATH, "missing page"), "text/html")
+        elif path == "/api":
+            d = dict(snapshot())
+            d["complaints"] = load_complaints()[:100]
+            d["user"] = user
+            self.send(200, d)
+        else:
+            self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        user = self.admin()
+        if not user:
+            return
+        if self.path.split("?")[0] != "/api/complaints":
+            return self.send(404, {"error": "not found"})
+        origin = self.headers.get("Origin") or ""
+        ref = self.headers.get("Referer") or ""
+        want = "https://" + HOST
+        if not (origin == want or (not origin and (ref == want or ref.startswith(want + "/")))):
+            return self.send(403, {"error": "bad origin"})
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self.send(415, {"error": "json only"})
+        try:
+            n = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            n = -1
+        if n < 0 or n > MAX_BODY:
+            return self.send(413, {"error": "body too large"})
+        try:
+            d = json.loads(self.rfile.read(n))
+            text, app, sev = d["text"], d["app"], d["severity"]
+        except (ValueError, KeyError, TypeError):
+            return self.send(400, {"error": "bad request"})
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+            return self.send(400, {"error": "text required, max %d chars" % MAX_TEXT})
+        if app not in APPS or sev not in SEVERITIES:
+            return self.send(400, {"error": "bad app or severity"})
+        rec, err = add_complaint(user, app, sev, text.strip())
+        if err:
+            return self.send(429, {"error": err})
+        self.send(201, rec)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

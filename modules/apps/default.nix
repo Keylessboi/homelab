@@ -16,6 +16,7 @@ in
     ./authentik.nix
     ./files.nix
     ./security.nix
+    ./dashboard.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
