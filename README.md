@@ -73,5 +73,5 @@ CI (`.github/workflows/check.yml`) evaluates both flake configurations and build
 - `docs/music-opus.md`: the library is Opus VBR 192 in its own dataset; conversion pipeline and rules
 - `docs/log-watcher.md`: journald log watcher, issues, automatic Claude diagnosis and fix
 - `docs/backlog.md`: known follow-ups
-- `CLAUDE.md`: instructions for Claude running on the server (health reviews and fixes)
+- `AGENTS.md` (imported by `CLAUDE.md`): instructions for the agent running on the server (health reviews and fixes); `docs/agent.md`: swapping the agent backend
 - `scripts/restore-after-install.sh`: the restore run used for the 2026-12-10 cutover

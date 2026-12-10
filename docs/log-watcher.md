@@ -44,8 +44,8 @@ Started by the watcher when the queue is not empty (never on a schedule). As use
    budget cap per run, issues from `homelab-autofix` / `homelab-log-watcher` units are never auto-fixed.
 2. `git worktree add --detach /var/lib/homelab-autofix/wt-<id> origin/master` of the clone in
    `/etc/nixos/homelab`, so the clone's working tree (which GitOps requires clean) is never touched.
-3. `claude -p --permission-mode auto --permission-prompts none --output-format stream-json --model opus`
-   with the prompt `autofix-prompt.md`: read `CLAUDE.md` first, diagnose (journalctl, systemctl,
+3. `homelab-agent-run` (backend `homelab.agent.backend`, default Claude: `claude -p --permission-mode auto ...`, see `docs/agent.md`)
+   with the prompt `autofix-prompt.md`: read `AGENTS.md` first, diagnose (journalctl, systemctl,
    podman), runtime fix with sudo where needed, config fix committed in the worktree with
    `Keylessboi` identity and a `Co-Authored-By: Claude Opus 5.5` line, pushed to `origin master`
    (deploy key), verify, then `homelab-complaints note` and `resolve`. If unsure or risky it only
@@ -62,7 +62,7 @@ within minutes. An auto-fix therefore never runs `nixos-rebuild`.
 ## Options
 `homelab.logWatcher.{enable, interval (3min), ignore, dedupeHours, maxEntriesPerRun, restartThreshold,
 journal.maxUse (2G), journal.retention (30day), autofix.{enable, maxRunsPerDay, maxFailuresPerIssue,
-timeoutMinutes, model, maxBudgetUsd, repo}}`. The journal is persistent with `SystemMaxUse=2G`,
+timeoutMinutes, repo}}; model and budget moved to `homelab.agent.claude.{model,maxBudgetUsd}` (docs/agent.md)`. The journal is persistent with `SystemMaxUse=2G`,
 `MaxRetentionSec=30day`, so there is history for the watcher, the dashboard and Claude.
 
 ## Operating it

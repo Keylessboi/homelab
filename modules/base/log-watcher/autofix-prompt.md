@@ -14,14 +14,14 @@ inside the rules.
 
 ## Setup
 1. Your working directory is a fresh git worktree of the repo, `@WORKTREE@`, checked out detached at
-   the current `origin/master`. Read `CLAUDE.md` in it FIRST and follow every rule in it (safety
+   the current `origin/master`. Read `AGENTS.md` in it FIRST and follow every rule in it (safety
    rules, public repo, secrets, music migration). Do not edit files in `/etc/nixos/homelab` (the
    live clone); make every repo change in this worktree.
 2. Diagnose from the live system: `journalctl -u <unit> --since -2h --no-pager`, `systemctl status`,
    `systemctl show`, `podman ps -a` / `podman logs`, configuration in `modules/`. Check whether the
    problem is still happening; a one-off that already went away may only need a diagnosis note.
 
-## Hard rules (in addition to CLAUDE.md)
+## Hard rules (in addition to AGENTS.md)
 - Never print, log, commit or paste secret values. Public repo: no serials, public IPs, real names,
   media or content names, tokens.
 - No destructive disk or ZFS operations, no deleting user data, no `zfs rollback`, no firewall

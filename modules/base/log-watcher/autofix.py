@@ -28,10 +28,9 @@ BRANCH = os.environ.get("AF_BRANCH", "master")
 MAX_RUNS = int(os.environ.get("AF_MAX_RUNS_PER_DAY", "6"))
 MAX_FAILS = int(os.environ.get("AF_MAX_FAILS", "2"))
 TIMEOUT = int(os.environ.get("AF_TIMEOUT_MIN", "20")) * 60
-MODEL = os.environ.get("AF_MODEL", "opus")
-BUDGET = os.environ.get("AF_MAX_BUDGET_USD", "5")
+MODEL = os.environ.get("AF_MODEL", "")      # empty: the backend default
 PROMPT = os.environ.get("AF_PROMPT", "autofix-prompt.md")
-CLAUDE = os.environ.get("AF_CLAUDE", "claude")
+AGENT = os.environ.get("AF_AGENT", "homelab-agent-run")   # backend wrapper, modules/base/agent.nix
 CLI = shlex.split(os.environ.get("AF_CLI", "sudo -n homelab-complaints"))   # root-only CLI
 NO_AUTOFIX_RE = re.compile(os.environ.get("AF_NO_AUTOFIX_RE", r"homelab-autofix|homelab-log-watcher"))
 QUEUE = os.path.join(STATE_DIR, "queue")
@@ -109,11 +108,15 @@ def summarize(ev, out):
 
 
 def run_claude(prompt, wt, no_push, model):
-    cmd = [CLAUDE, "-p", "--permission-mode", "auto", "--permission-prompts", "none",
-           "--output-format", "stream-json", "--verbose", "--model", model, "--max-budget-usd", BUDGET]
+    pf = os.path.join(STATE_DIR, "prompt-%d.md" % os.getpid())
+    with open(pf, "w") as f:
+        f.write(prompt)
+    cmd = [AGENT, "--prompt-file", pf, "--cwd", wt, "--max-minutes", str(max(1, TIMEOUT // 60))]
+    if model:
+        cmd += ["--model", model]
     if no_push:
-        cmd += ["--disallowedTools", "Bash(git push:*)", "Bash(git * push*)"]
-    p = subprocess.Popen(cmd, cwd=wt, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        cmd += ["--no-push"]
+    p = subprocess.Popen(cmd, cwd=wt, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, errors="replace", start_new_session=True)
     timed_out = []
 
@@ -126,8 +129,6 @@ def run_claude(prompt, wt, no_push, model):
 
     timer = threading.Timer(TIMEOUT, kill)
     timer.start()
-    p.stdin.write(prompt)
-    p.stdin.close()
     out = {}
     for ln in p.stdout:
         ln = ln.rstrip("\n")
@@ -135,9 +136,13 @@ def run_claude(prompt, wt, no_push, model):
             summarize(json.loads(ln), out)
         except ValueError:
             if ln.strip():
-                log("claude stderr/out: " + scrub(ln)[:300])
+                log("agent: " + scrub(ln)[:300])
     rc = p.wait()
     timer.cancel()
+    try:
+        os.unlink(pf)
+    except OSError:
+        pass
     if timed_out:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -203,9 +208,9 @@ def attempt(issue, no_push, force, model):
               .replace("@FP@", fp).replace("@WORKTREE@", wt).replace("@PUSH_POLICY@", push_policy)
               .replace("@CLI@", " ".join(CLI[:1] + [x for x in CLI[1:] if x != "-n"]))
               .replace("@TEXT@", c.get("text", "")))
-    log("== auto-fix run for %s (%s, %s) model=%s no_push=%s" % (cid, unit, issue.get("kind"), model, no_push))
+    log("== auto-fix run for %s (%s, %s) model=%s no_push=%s" % (cid, unit, issue.get("kind"), model or "default", no_push))
     rc, timed_out, res = run_claude(prompt, wt, no_push, model)
-    log("claude exit=%s timed_out=%s" % (rc, timed_out))
+    log("agent exit=%s timed_out=%s" % (rc, timed_out))
 
     # what is left behind
     head = git("rev-parse", "HEAD", cwd=wt).stdout.strip()
@@ -242,7 +247,7 @@ def attempt(issue, no_push, force, model):
     if timed_out:
         msg += " (timed out after %d min)" % (TIMEOUT // 60)
     elif rc != 0:
-        msg += " (claude exit %s)" % rc
+        msg += " (agent exit %s)" % rc
     if not (after.get("notes") or []):
         final = scrub(str((res or {}).get("result", ""))).strip()
         msg += ". " + (final[:1500] if final else "No diagnosis was recorded.")
@@ -284,7 +289,7 @@ def main():
     ap.add_argument("--kind", default="log")
     ap.add_argument("--no-push", action="store_true", help="diagnose only; push is denied and the prompt says so")
     ap.add_argument("--force", action="store_true", help="ignore the daily cap and the failure limit")
-    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--model", default=MODEL, help="override the backend model (claude backend)")
     args = ap.parse_args()
     os.makedirs(QUEUE, exist_ok=True)
     lock = open(os.path.join(STATE_DIR, "lock"), "w")

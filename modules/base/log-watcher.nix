@@ -2,14 +2,14 @@
 # agent, only journald (persistent, capped) and a timer that reads the new entries every few
 # minutes. It files issues in the dashboard (homelab-complaints, source log-watcher), pushes to
 # ntfy (the octo/NTFY_URL secret, through a sops template) and, when autofix is enabled, queues
-# homelab-autofix, which runs headless Claude as the repo user in a fresh git worktree: it
+# homelab-autofix, which runs the headless agent (homelab-agent-run, Claude by default) as the repo user in a fresh git worktree: it
 # diagnoses, applies a runtime fix, commits the config fix and pushes it to master (GitOps
 # deploys it after CI), then records the outcome on the issue.
 { config, lib, pkgs, ... }:
 let
   cfg = config.homelab.logWatcher;
   af = cfg.autofix;
-  user = config.homelab.gitops.user;
+  user = config.homelab.agent.user;
   home = config.users.users.${user}.home;
   hasNtfy = config.sops.secrets ? "octo/NTFY_URL";
   ntfyConf = config.sops.templates."log-watcher-ntfy.conf".path;
@@ -39,11 +39,9 @@ let
     AF_MAX_RUNS_PER_DAY = af.maxRunsPerDay;
     AF_MAX_FAILS = af.maxFailuresPerIssue;
     AF_TIMEOUT_MIN = af.timeoutMinutes;
-    AF_MODEL = af.model;
-    AF_MAX_BUDGET_USD = af.maxBudgetUsd;
     AF_REPO = af.repo;
     AF_PROMPT = ./log-watcher/autofix-prompt.md;
-    AF_CLAUDE = "${pkgs.claude-code}/bin/claude";
+    AF_AGENT = "${config.homelab.agent.package}/bin/homelab-agent-run";   # backend: modules/base/agent.nix
     HOME = home;
   };
   toolPath = lib.makeBinPath [ pkgs.curl pkgs.coreutils pkgs.util-linux config.systemd.package ];
@@ -95,8 +93,6 @@ in
       maxRunsPerDay = lib.mkOption { type = lib.types.int; default = 6; description = "Auto-fix runs per UTC day."; };
       maxFailuresPerIssue = lib.mkOption { type = lib.types.int; default = 2; description = "Failed attempts per fingerprint before auto-fix gives up."; };
       timeoutMinutes = lib.mkOption { type = lib.types.int; default = 20; description = "Hard time limit of one run."; };
-      model = lib.mkOption { type = lib.types.str; default = "opus"; description = "Model alias passed to claude --model."; };
-      maxBudgetUsd = lib.mkOption { type = lib.types.str; default = "5"; description = "claude --max-budget-usd per run."; };
       repo = lib.mkOption { type = lib.types.str; default = "/etc/nixos/homelab"; description = "The git clone the worktrees are made from (see gitops.nix)."; };
     };
   };
