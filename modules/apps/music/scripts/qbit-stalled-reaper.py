@@ -13,6 +13,8 @@ promoted and downloads resume.
 """
 import http.cookiejar, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
+CATEGORIES = {c.strip() for c in os.environ.get("QBIT_CATEGORIES", "music").split(",") if c.strip()}
+
 URL = os.environ["QBIT_URL"].rstrip("/")
 STALL_HOURS = float(os.environ.get("STALL_HOURS", "24"))
 STALLED_STATES = {s.strip() for s in
@@ -79,6 +81,8 @@ def protected_tracker(t):
     return any(d in raw for d in PROTECTED)
 
 torrents = json.loads(call("/api/v2/torrents/info"))
+# Only the music categories: other categories (games from homelab-game-install, ...) are not ours to touch.
+torrents = [t for t in torrents if t.get("category") in CATEGORIES]
 now = int(time.time())
 grace = STALL_HOURS * 3600
 print("%d torrents total | stalled_states=%s | grace=%gh | apply=%s"

@@ -6,6 +6,8 @@ hit-and-run. Force start bypasses the queue and keeps them announcing.
 """
 import http.cookiejar, json, os, sys, urllib.parse, urllib.request
 
+CATEGORIES = {c.strip() for c in os.environ.get("QBIT_CATEGORIES", "music").split(",") if c.strip()}
+
 URL = os.environ["QBIT_URL"].rstrip("/")
 PROTECTED = [d.strip().lower() for d in
              os.environ.get("PROTECTED_TRACKERS",
@@ -29,6 +31,8 @@ if "Fails" in call("/api/v2/auth/login",
     sys.exit("qbittorrent login failed")
 
 torrents = json.loads(call("/api/v2/torrents/info"))
+# Only the music categories: other categories (games from homelab-game-install, ...) are not ours to touch.
+torrents = [t for t in torrents if t.get("category") in CATEGORIES]
 print(f"{len(torrents)} torrents total")
 
 protected, checked = [], 0

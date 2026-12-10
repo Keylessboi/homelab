@@ -31,6 +31,8 @@ let
       unitConfig.RequiresMountsFor = [ "/tank/media" ];
       environment = {
         QBIT_URL = "http://${nsAddr}:8080";
+        # Only these qBittorrent categories are managed (the game installer uses "games").
+        QBIT_CATEGORIES = "music";
         LIDARR_URL = "http://127.0.0.1:8686";
         PYTHONDONTWRITEBYTECODE = "1";
       } // env;

@@ -12,6 +12,8 @@ defaulting to false.
 """
 import http.cookiejar, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
+CATEGORIES = {c.strip() for c in os.environ.get("QBIT_CATEGORIES", "music").split(",") if c.strip()}
+
 QB = os.environ["QBIT_URL"].rstrip("/")
 LIDARR = os.environ.get("LIDARR_URL", "").rstrip("/")
 LKEY = os.environ.get("LIDARR_API_KEY", "")
@@ -96,6 +98,8 @@ def lidarr_queue():
         page += 1
 
 torrents = json.loads(qb("/api/v2/torrents/info"))
+# Only the music categories: other categories (games from homelab-game-install, ...) are not ours to touch.
+torrents = [t for t in torrents if t.get("category") in CATEGORIES]
 if not torrents:
     sys.exit("qbittorrent returned an empty torrent list - refusing to act")
 
@@ -230,7 +234,7 @@ for t, why in candidates:
         failed += 1
         print("  FAILED %s: %s" % (label, e))
 
-after = json.loads(qb("/api/v2/torrents/info"))
+after = [t for t in json.loads(qb("/api/v2/torrents/info")) if t.get("category") in CATEGORIES]
 xfer = json.loads(qb("/api/v2/transfer/info"))
 states = {}
 for t in after:

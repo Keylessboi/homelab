@@ -81,7 +81,14 @@ let
   '' + "\n" + builtins.readFile ./gaming/wolf-gstreamer.toml);
 
   renderConfig = pkgs.writeShellScript "wolf-render-config" ''
-    exec ${pkgs.python3}/bin/python3 -I ${./gaming/wolf-render-config.py} ${baseToml} ${state}/cfg/config.toml
+    ${pkgs.python3}/bin/python3 -I ${./gaming/wolf-render-config.py} ${baseToml} ${state}/cfg/config.toml
+    # Wolf bind-mounts <state>/<client folder>/Steam/udev into the session. Docker creates a missing
+    # source, podman does not (crun: cannot stat): make sure it exists for the layouts Wolf uses
+    # (empty client folder, profile_data/<profile>) and for every Steam home already there.
+    for d in ${state}/Steam ${state}/profile_data/${profileId}/Steam \
+             $(${pkgs.findutils}/bin/find ${state} -maxdepth 3 -type d -name Steam -not -path '*/.local/*' 2>/dev/null); do
+      mkdir -p "$d/udev"
+    done
   '';
 
   conf = pkgs.writeText "homelab-gaming.json" (builtins.toJSON {
