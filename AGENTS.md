@@ -103,12 +103,16 @@ that document).
 - This repo is PUBLIC: no disk serials/WWNs, public IPs, device IDs, real names, media/content/torrent
   names, tracker names, or secrets in tracked files, commit messages or docs. Keep those in `private/`
   (gitignored) or on the server only. The disko NVMe path is `skip-worktree`; do not commit it.
-- Never open firewall ports on the LAN beyond 22/80/443, expose a service publicly, disable
+- Never open firewall ports on the LAN beyond 22/80/443 (plus the Moonlight ports in
+  `modules/apps/gaming.nix`, owner-approved), expose a service publicly, disable
   CrowdSec, forward auth, rate limiting, the VPN kill switch or SSH key-only login. Never move qBittorrent
   or slskd out of the `airvpn` namespace. Changing any of these needs the owner.
 - Do not delete data on tank/rpool outside scratch and well-defined retention jobs. Retention policy
   (14-day seeding, Soulseek removal after import) is the owner's rule: fix bugs, do not change the rule.
 - Spending, new accounts, external services, new public hostnames, DNS or router changes: ask first.
+- While the owner is gaming (`homelab-gaming-mode status` shows active, or a `WolfSteam_*` container
+  runs), do no heavy work: no big builds/compiles, bulk scans of the HDDs, benchmarks, GPU tests, or
+  deploys that restart Wolf. Wait for gaming mode to end; if it can't wait, ask the owner first.
 - Reboots: only after confirming TPM2 unlock is enrolled and no downloads/imports/scrubs are running.
 
 ## Installing a game the owner asks for
