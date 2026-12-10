@@ -29,6 +29,13 @@ ZFS = os.environ.get("DASH_ZFS", "zfs")
 SCAN_FILE = os.environ.get("DASH_SCAN", "/var/lib/homelab-storage-scan/storage.json")
 ZPOOL = os.environ.get("DASH_ZPOOL", "zpool")
 SYSTEMCTL = os.environ.get("DASH_SYSTEMCTL", "systemctl")
+WOLF_PIN = os.environ.get("DASH_WOLF_PIN", "/run/wolf-pin/latest.json")
+PIN_MAX_AGE = 300
+PIN_RE = re.compile(r"^http://[0-9.]+:47989/pin/#[0-9A-F]+$")
+PIN_WAIT = ("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=3>"
+            "<title>Pair Moonlight</title><body style='font:18px sans-serif;max-width:32em;margin:3em auto;padding:0 1em'>"
+            "<p>Start pairing in Moonlight first (add host 192.168.1.67), then reload this page.</p>"
+            "<p style='color:#777'>Checking again every 3 seconds.</p>")
 COMPLAINTS = os.path.join(STATE, "complaints.jsonl")
 CGROOT = "/sys/fs/cgroup"
 
@@ -505,6 +512,8 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/":
             self.send(200, rd(HTML_PATH, "missing page"), "text/html")
+        elif path == "/moonlight-pin":
+            self.moonlight_pin()
         elif path == "/trials":
             self.send(200, rd(TRIALS_HTML, "missing page"), "text/html")
         elif path == "/api/trials":
@@ -519,6 +528,22 @@ class H(BaseHTTPRequestHandler):
             self.send(200, d)
         else:
             self.send(404, {"error": "not found"})
+
+    def moonlight_pin(self):
+        # Wolf's one-time pairing page is plain HTTP on the LAN (pairing only works from there).
+        try:
+            d = json.loads(rd(WOLF_PIN, "{}") or "{}")
+            url, ts = d.get("url", ""), float(d.get("ts", 0))
+        except (ValueError, TypeError, AttributeError):
+            url, ts = "", 0.0
+        if PIN_RE.match(url) and 0 <= time.time() - ts < PIN_MAX_AGE:
+            self.send_response(302)
+            self.send_header("Location", url)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send(200, PIN_WAIT, "text/html")
 
     def trial_file(self, path):
         m = re.fullmatch(r"/trials/img/(\d{1,3})/view/([A-Za-z0-9._~%-]{1,80}\.(?:png|jpg))", path)

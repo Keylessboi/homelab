@@ -78,8 +78,13 @@ checks they are listening and accepted on `en*` only.
 1. Chromebook: install **Moonlight** (Android app from the Play Store, or the Linux build).
    Same LAN, or over Tailscale.
 2. Add the host by IP (`192.168.1.67`, or the tailnet name/IP). Moonlight shows a 4-digit PIN.
-3. On any LAN device open `http://192.168.1.67:47989/pin/` and enter the PIN. (Wolf's pairing
-   page; this is the owner's step, nothing automates it.)
+3. With Moonlight still showing the PIN, open `https://dash.sandstorm.chat/moonlight-pin` (admin
+   login) and enter the PIN on the page it opens. Do not open plain `:47989/pin/`: without the
+   one-time `#secret` Wolf answers "key not found". Wolf only writes that secret to its log, so
+   `homelab-wolf-pin` copies the newest link to `/run/wolf-pin/latest.json` and the dashboard
+   redirects to it if it is under 5 minutes old (otherwise it shows "start pairing first" and
+   retries every 3 s). The redirect target is plain HTTP on the LAN; pairing only works from the
+   LAN. Entering the PIN is still the owner's step.
 4. The host shows the one app **Steam**. Start it. The first launch takes a while (Steam
    downloads and updates itself, about 2 GB), the screen can stay dark for a minute.
 5. Log in to Steam yourself in the stream (Steam Guard code on your phone). The agent never

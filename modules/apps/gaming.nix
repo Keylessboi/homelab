@@ -18,6 +18,9 @@ let
   steamImage = "ghcr.io/games-on-whales/steam:fedora@sha256:936e47ba0435f62070f2fa8fe35c6cfa3a5fd14953eb6994275e7e9d44ad08bc";
   pulseImage = "ghcr.io/games-on-whales/pulseaudio:fedora@sha256:ddb3af4f6cc321d02617fc9d126f855261face3e4e9fbf8f34fd3669c8c0ddeb";
 
+  wolfPin = pkgs.writers.writePython3Bin "homelab-wolf-pin" { doCheck = false; }
+    (builtins.readFile ./wolf-pin.py);
+
   state = "/srv/apps/wolf"; # rpool/apps/wolf -> /etc/wolf in the Wolf container
   games = "/tank/games"; # tank/games
   profileId = "moonlight-profile-id"; # the profile Moonlight clients see
@@ -335,6 +338,44 @@ in
         RuntimeDirectoryMode = "0755";
         RuntimeDirectoryPreserve = "yes";
         Nice = 5;
+      };
+    };
+
+    # Moonlight pairing link: Wolf only logs the one-time PIN page URL (with a secret), so a tiny
+    # root helper follows its journal and the dashboard (/moonlight-pin) redirects to it.
+    # /run/wolf-pin is group `wolf-pin` (defined in dashboard.nix, the dashboard's
+    # SupplementaryGroups); setgid so the files inherit the group.
+    systemd.tmpfiles.settings."10-wolf-pin"."/run/wolf-pin".d = {
+      user = "root";
+      group = "wolf-pin";
+      mode = "2750";
+    };
+    systemd.services.homelab-wolf-pin = {
+      description = "Publish Wolf's latest Moonlight pairing URL for the dashboard";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "systemd-tmpfiles-setup.service" ];
+      environment.PIN_JOURNALCTL = "${config.systemd.package}/bin/journalctl";
+      serviceConfig = {
+        ExecStart = "${wolfPin}/bin/homelab-wolf-pin";
+        Restart = "always";
+        RestartSec = 5;
+        Nice = 15;
+        MemoryMax = "48M";
+        CPUQuota = "5%";
+        UMask = "0027";
+        ProtectSystem = "strict";
+        ReadWritePaths = [ "/run/wolf-pin" ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        ProtectKernelModules = true;
+        ProtectClock = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        SystemCallArchitectures = "native";
       };
     };
 

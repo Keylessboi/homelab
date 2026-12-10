@@ -876,6 +876,12 @@ sec_gaming() {
     pass gaming.status "status.json fresh: $(grep -oE '"(active|gaming_mode)": (true|false)' "$j" | tr '\n' ' ')"
     grep -q '"active": false' "$j" && grep -q '"gaming_mode": true' "$j" && warn gaming.mode-stuck "gaming mode is on without a session (watcher grace is 90 s; manual mode shows manual_until)"
   else fail gaming.status "$j missing or older than 60 s"; fi
+  systemctl is-active --quiet homelab-wolf-pin && pass gaming.wolf-pin "homelab-wolf-pin active (Moonlight pairing link helper)" || fail gaming.wolf-pin "homelab-wolf-pin not active"
+  local B2; B2=$(mktemp); local c1 c2
+  c1=$(hc "$B2" "http://127.0.0.1:8097/moonlight-pin" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins')
+  c2=$(hc "$B2" "http://127.0.0.1:8097/moonlight-pin")
+  rm -f "$B2"
+  [[ $c1 =~ ^(200|302)$ && $c2 == 403 ]] && pass gaming.pin-route "/moonlight-pin $c1 for admin, $c2 without headers" || fail gaming.pin-route "/moonlight-pin admin=$c1 (want 200/302), no headers=$c2 (want 403)"
   [[ -d /srv/apps/wolf/Steam/.local/share/Steam/userdata || -n $(ls -d /srv/apps/wolf/*/Steam/.local/share/Steam/userdata /srv/apps/wolf/*/*/Steam/.local/share/Steam/userdata 2>/dev/null) ]] \
     && pass gaming.steam-login "Steam has a logged-in user in the persistent state" || warn gaming.steam-login "no Steam login yet (owner: first streamed session, docs/gaming.md)"
 }

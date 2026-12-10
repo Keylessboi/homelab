@@ -52,6 +52,9 @@ in
   };
 
   config = {
+    # Read access to /run/wolf-pin (Moonlight pairing link, written by homelab-wolf-pin in gaming.nix).
+    users.groups.wolf-pin = { };
+
     systemd.services.homelab-dashboard = {
       description = "Homelab admin dashboard";
       wantedBy = [ "multi-user.target" ];
@@ -62,6 +65,7 @@ in
         DASH_ADMIN_GROUP = cfg.adminGroup;
         DASH_APPS = builtins.toJSON cfg.apps;
         DASH_MOUNTS = builtins.toJSON cfg.mountpoints;
+        DASH_WOLF_PIN = "/run/wolf-pin/latest.json";
         DASH_HTML = "${./dashboard/index.html}";
         DASH_STATE = "/var/lib/homelab-dashboard";
         DASH_TRIALS_HTML = "${./dashboard/trials.html}";
@@ -73,6 +77,7 @@ in
       serviceConfig = {
         ExecStart = "${server}/bin/homelab-dashboard";
         DynamicUser = true;
+        SupplementaryGroups = [ "wolf-pin" ];
         StateDirectory = "homelab-dashboard";
         StateDirectoryMode = "0750";
         Restart = "on-failure";
