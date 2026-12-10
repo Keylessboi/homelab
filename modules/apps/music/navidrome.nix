@@ -33,7 +33,9 @@ in
       # opens 4533 to podman bridges (net.nix) and tailscale, never the LAN interface.
       Address = "0.0.0.0";
       Port = 4533;
-      MusicFolder = "/music";
+      # The real path: the nixpkgs module bind-mounts MusicFolder into the sandbox itself, and a
+      # second bind onto /music loses to that self-bind (the sandbox saw an empty /music).
+      MusicFolder = "/tank/media/library/music";
       DataFolder = "/srv/apps/navidrome/data";
       CacheFolder = "/srv/apps/navidrome/cache";
       LogLevel = "info";
@@ -57,7 +59,6 @@ in
   systemd.services.navidrome = {
     serviceConfig = {
       SupplementaryGroups = [ "media" ];
-      BindReadOnlyPaths = [ "/tank/media/library/music:/music" ];
     };
     unitConfig.RequiresMountsFor = [ "/srv/apps/navidrome" "/tank/media/library/music" ];
   };
