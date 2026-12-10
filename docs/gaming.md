@@ -90,6 +90,8 @@ checks they are listening and accepted on `en*` only.
 5. Log in to Steam yourself in the stream (Steam Guard code on your phone). The agent never
    handles credentials.
 
+**Shared Steam home.** Every paired device uses one `app_state_folder`, `shared` (`/srv/apps/wolf/shared`): one Steam login and one set of installs for all devices. `wolf-render-config` sets it at each Wolf start; the first time, it moved the folder holding a Steam login (else the oldest client's) there. A device paired later gets its own folder until Wolf next restarts.
+
 Re-pairing the same Chromebook is fine, but Wolf keeps one home per paired client: **check
 `GET /api/v1/clients` (`app_state_folder`) and `ls /srv/apps/wolf` after pairing**. If a second
 client appears you will see a second Steam home; log in once per client, or keep one device.
