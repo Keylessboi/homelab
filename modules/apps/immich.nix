@@ -48,7 +48,12 @@ in
         crf = 28;
         preset = "medium";
         accel = "vaapi";
-        accelDecode = false; # hardware encode only; decode on CPU is robust for odd phone codecs
+        # Hardware encode only, on purpose (measured 2026-12-10 on this box, docs/gpu.md): VA-API decode
+        # works and cuts CPU time ~10-20x, but Immich's hw-decode command (-noautorotate + scale_vaapi)
+        # writes NO rotation flag into the output with this ffmpeg, so portrait phone videos (58 of a
+        # sample of 100) would come out sideways. No error occurs, so Immich's fallback to software decode
+        # (it does retry on failure) never triggers. Re-test when Immich or jellyfin-ffmpeg is bumped.
+        accelDecode = false;
         preferredHwDevice = "/dev/dri/renderD128";
       };
       # Sign in with Authentik, as on the old cluster (its immich.json; the cutover had not

@@ -72,6 +72,7 @@ CI (`.github/workflows/check.yml`) evaluates both flake configurations and build
 - `docs/gaming.md`: game streaming (Wolf, Moonlight pairing, Steam, adding games, gaming mode)
 - `docs/migration-data-map.md`: where each app's data came from in the k3s era
 - `docs/testing.md`: the automated and manual test checklist
+- `docs/gpu.md`: what runs on the GPU (VA-API encode, Steam), what cannot, and why
 - `docs/music-opus.md`: the library is Opus VBR 192 in its own dataset; conversion pipeline and rules
 - `docs/log-watcher.md`: journald log watcher, issues, automatic Claude diagnosis and fix
 - `docs/backlog.md`: known follow-ups
