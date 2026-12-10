@@ -19,3 +19,24 @@ Built after the cutover, once all apps are restored and verified.
 - Persistent incident history, bounded retries, independent rollback, a protected
   recovery plane the agent cannot modify, and spending limits.
 - Primary metric: human interventions per month.
+
+## Follow-ups from the cutover (2026-12-10)
+- **CI builds, not just evaluates.** Evaluation missed an nftables syntax error and an
+  upstream build break (python openexr). Build at least the firewall ruleset, the sops
+  templates and the custom container wrappers in CI (`nix build .#nixosConfigurations.awesomemediaserver.config.networking.nftables...`).
+- **Drop the openexr overlay** in `modules/apps/immich.nix` once nixpkgs fixes the
+  build-dependency versions.
+- **Music cutover** when `/var/lib/music-migration/copy-complete` exists: see
+  `docs/music-cutover.md`. Then retire the old pool and mirror its disk into `tank`
+  (owner approves the exact by-id path).
+- **Backups off the box.** Everything is on one server: tank is a single disk until the
+  mirror, and there is no offsite copy yet (owner: backup server later).
+- **Clean stub dirs** left on the root dataset under `/tank` from the one boot where tank
+  did not mount (about 150 KB, hidden under the mounts; remove with tank exported or via a
+  bind of `/`).
+- **Tailscale** needs re-authorisation by the owner (`tailscale up`).
+- **Retire k3s**: remove the old NAS node from the cluster, retire Doppler, power down the
+  k3s-server VM once nothing depends on it.
+- **VPN-Confinement deprecation warning**: move to `vpnNamespaces.airvpn.vpn.allowedTCPPorts`
+  /`allowedUDPPorts`.
+- **Rotate** the SSH private keys that were exposed during the migration session.
