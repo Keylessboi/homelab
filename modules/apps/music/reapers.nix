@@ -102,7 +102,8 @@ let
       description = "Search a rotating batch of missing albums in cellarr (old lidarr-search-sniper)";
       script = ./scripts/lidarr-search-sniper.py;
       calendar = "*:17:00";
-      env = { BATCH = "10"; };
+      env = { BATCH = "10"; STATE_FILE = "/var/lib/lidarr-search-sniper/state.json"; };
+      state = "lidarr-search-sniper";
     })
     (mk "lidarr-slskd-stale-reaper" {
       description = "Remove stale queued Soulseek entries from the Lidarr-compatible queue";
