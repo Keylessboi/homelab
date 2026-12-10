@@ -151,6 +151,11 @@ and add a regex with a reason to `modules/base/log-watcher/ignore.txt` for harml
 leaving it open. Notes: `sudo homelab-complaints note <id> "<text>"` (does not close), `resolve`, `wontfix`.
 Details: `docs/log-watcher.md`.
 
+## Dev environment
+All non-homelab development (app builds, cross-compiles, agent sessions) runs via `devrun` under
+`/srv/dev` (user `dev`, `dev.slice` limits, disposable dataset `rpool/dev`), never in
+`/etc/nixos/homelab` or `/root`. Details: `docs/devenv.md`.
+
 ## Git
 Commit small, with clear messages, and push to `origin master` (the owner's GitHub repo) at each
 checkpoint: after a verified fix, after the health check, and before any reboot. Pre-approved by the

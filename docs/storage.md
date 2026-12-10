@@ -50,9 +50,10 @@ into the library happens afterwards inside the tank dataset.
 | cellarr, octo, qBittorrent, slskd, qui | 8 GB |
 | Authentik, Vaultwarden, CrowdSec, Caddy | 2 GB |
 | Snapshots (24 hourly + 14 daily, mostly small deltas) | 20 GB |
+| Dev sandbox `rpool/dev` (`/srv/dev`, quota `homelab.devenv.quota`, `docs/devenv.md`) | up to 200 GB |
 | Scratch (bound it to about 200 GB with `zfs set quota=200G rpool/scratch`) | up to 200 GB |
 
-Total about 110 GB without scratch, about 310 GB with a full scratch, against roughly 870 GB
+Total about 110 GB without scratch and dev, about 510 GB with both full, against roughly 870 GB
 of usable rpool. Keep rpool under 80% used.
 
 ## L2ARC
@@ -85,6 +86,7 @@ property from the unit.
   transcodes are regenerable by Immich jobs after a restore. An older replica copy, if present,
   is no longer updated and can be destroyed by the owner.
 - `rpool/scratch` is not snapshotted or replicated (disposable in-progress data).
+- `rpool/dev` (`/srv/dev`, dev sandbox, quota 200G) is likewise not snapshotted or replicated.
 - Losing the NVMe loses at most about 1 hour of app state. Torrents in progress are
   re-downloaded. Postgres additionally has nightly dumps in `/tank/backups/postgres`.
 

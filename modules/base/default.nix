@@ -17,5 +17,6 @@
     ./monitoring.nix
     ./agent.nix
     ./log-watcher.nix
+    ./devenv.nix
   ];
 }
