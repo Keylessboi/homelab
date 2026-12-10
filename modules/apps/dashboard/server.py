@@ -149,6 +149,26 @@ def failed_units():
     return [u.get("unit") for u in json.loads(r.stdout or "[]")]
 
 
+def unit_info(name):
+    r = subprocess.run([SYSTEMCTL, "show", name, "--no-pager", "-p",
+                        "ActiveState,SubState,Result,ActiveEnterTimestamp,ExecMainExitTimestamp"],
+                       capture_output=True, text=True, timeout=5)
+    if r.returncode != 0:
+        return None
+    d = dict(ln.split("=", 1) for ln in r.stdout.splitlines() if "=" in ln)
+    return {"state": d.get("ActiveState"), "sub": d.get("SubState"), "result": d.get("Result"),
+            "since": d.get("ActiveEnterTimestamp") or None,
+            "last_exit": d.get("ExecMainExitTimestamp") or None}
+
+
+def gitops():
+    d = unit_info("homelab-gitops.service")
+    if d is not None:
+        c = (rd("/var/lib/homelab-gitops/deployed", "") or "").strip()
+        d["deployed"] = c[:12] if re.fullmatch(r"[0-9a-f]{7,64}", c) else None
+    return d
+
+
 def meminfo():
     m = {}
     for ln in (rd("/proc/meminfo", "") or "").splitlines():
@@ -239,6 +259,8 @@ def compute():
         "temps": temps(), "disks": disks(),
         "pools": cached_slow("zpool", 30, zpools),
         "failed": fu,
+        "claude": cached_slow("claude", 30, lambda: unit_info("claude-remote-control.service")),
+        "gitops": cached_slow("gitops", 30, gitops),
         "top_cpu": top_cpu, "top_mem": top_mem,
         "apps": APPS, "host": HOST,
     }

@@ -18,11 +18,16 @@ td.n,th.n{text-align:right;white-space:nowrap}
 label{display:block;margin:8px 0 2px}textarea,select,button{width:100%;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-top:10px;cursor:pointer}
 .c{border-top:1px solid var(--line);padding:6px 0}.tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:8px}
+.btn{display:block;text-align:center;text-decoration:none;background:var(--ac);color:#fff;padding:8px;border-radius:6px;margin:8px 0}
 .wide{grid-column:1/-1}
 </style></head><body>
 <header><h1>Homelab dashboard</h1><span class="mut" id="meta">loading</span></header>
 <main>
 <section class="card"><h2>Host</h2><div id="host"></div></section>
+<section class="card"><h2>Claude</h2><div id="claude"></div>
+<a class="btn" href="https://claude.ai/code" target="_blank" rel="noopener noreferrer">Open Claude</a>
+<div class="mut">Pick the homelab-server environment to work on the server.</div></section>
+<section class="card"><h2>GitOps</h2><div id="gitops"></div></section>
 <section class="card"><h2>Disks</h2><div id="disks"></div></section>
 <section class="card"><h2>Top by CPU</h2><table id="tcpu"></table></section>
 <section class="card"><h2>Top by memory</h2><table id="tmem"></table></section>
@@ -58,6 +63,10 @@ function render(d){
   for(const t of d.temps)k.push(row(t.chip+" "+t.label,t.c.toFixed(0)+" C",t.c>85?"bad":t.c>70?"warn":"ok"));
   if(d.failed)k.push(row("Failed units",d.failed.length?d.failed.join(", "):"none",d.failed.length?"bad":"ok"));
   fill($("host"),k);
+  const cu=d.claude;
+  fill($("claude"),cu?[row("remote-control",cu.state+(cu.sub&&cu.sub!==cu.state?" ("+cu.sub+")":""),cu.state==="active"?"ok":"bad"),row("since",cu.since||"-")]:[el("div","service not found","mut")]);
+  const g=d.gitops;
+  fill($("gitops"),g?[row("last result",g.result||"?",g.result==="success"?"ok":"bad"),row("last run",g.last_exit||"never"),row("deployed",g.deployed||"unknown")]:[el("div","unavailable","mut")]);
   const dk=[];
   for(const x of d.disks){const p=100*x.used/x.total;dk.push(row(x.mount,gb(x.used)+" / "+gb(x.total),cls(p)),bar(p))}
   for(const p of d.pools||[])dk.push(row("pool "+p.name,p.health+" ("+p.cap+" full)",p.health==="ONLINE"?"ok":"bad"));
