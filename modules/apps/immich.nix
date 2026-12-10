@@ -14,6 +14,21 @@ let
   domain = config.homelab.apps.domain;
 in
 {
+  # nixos-26.11 (2026-12-08): python3.14-openexr (needed by immich-ml via pillow-jxl-plugin)
+  # fails its build-dependency version check (build 1.5.1 < 1.6.1, scikit-build-core 1.0.2 <
+  # 1.1.1). The build works with the older tools; skip the check. Drop once nixpkgs fixes it.
+  nixpkgs.overlays = [
+    (final: prev: {
+      pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+        (pyFinal: pyPrev: {
+          openexr = pyPrev.openexr.overridePythonAttrs (old: {
+            pypaBuildFlags = (old.pypaBuildFlags or [ ]) ++ [ "--skip-dependency-check" ];
+          });
+        })
+      ];
+    })
+  ];
+
   services.immich = {
     enable = true;
     host = "127.0.0.1";
