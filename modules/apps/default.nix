@@ -31,6 +31,7 @@ in
     ./music/custom-containers.nix
     ./music/retention.nix
     ./music/opus.nix
+    ./music/opus.nix
     ./music/migration.nix
   ];
 
