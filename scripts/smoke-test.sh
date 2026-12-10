@@ -981,14 +981,16 @@ PYEOF
 
   # ---- SFTPGo: the old Nextcloud had Authentik SSO; files.nix has no OIDC block yet
   local sfc; sfc=$(systemctl show -p Environment sftpgo 2>/dev/null | grep -oE 'SFTPGO_CONFIG_FILE=[^ "]+' | cut -d= -f2)
-  [[ -n $sfc ]] && grep -q 'config_url' "$sfc" 2>/dev/null && pass sftpgo.sso "OIDC configured in SFTPGo" || warn sftpgo.sso "no OIDC in SFTPGo (the old Nextcloud logged in through Authentik; needs an Authentik provider + files/FILES_OIDC_CLIENT_SECRET in sops, files.nix)"
+  [[ -n $sfc ]] && grep -q 'config_url' "$sfc" 2>/dev/null && pass sftpgo.sso "OIDC configured in SFTPGo" || fail sftpgo.sso "no OIDC in SFTPGo's config (files.nix; the old Nextcloud logged in through Authentik)"
+  code=$(hc "$B" "http://127.0.0.1:8090/web/client/oidclogin" "" -D "$TMP/h"); u=$(loc)
+  if [[ $code =~ ^30[1278]$ && $u == $AKH* ]]; then authz_flow sftpgo.sso-start "$u"; else fail sftpgo.sso-start.url "oidclogin HTTP $code, location '$(sed -E 's/\?.*//' <<<"$u")'"; fi
 
   # ---- CrowdSec: scenarios and whitelist that were custom on the old cluster
   v=$("${csc[@]}" scenarios list -o raw 2>/dev/null)
   grep -q 'custom/http-generic-bf-loose' <<<"$v" && pass crowdsec.loose-bf "loose http-generic-bf scenario loaded (old ConfigMap crowdsec-scenarios)" || fail crowdsec.loose-bf "custom/http-generic-bf-loose not loaded: the hub's strict generic brute-force limit applies again (security.nix)"
   "${csc[@]}" simulation status 2>&1 | grep -q 'crowdsecurity/http-generic-bf' && pass crowdsec.strict-simulated "hub http-generic-bf only simulates" || warn crowdsec.strict-simulated "hub http-generic-bf is not in simulation mode: two brute-force limits apply"
-  v=$(awk '/^ *ip:/{f=1;next} f&&/^ *- /{n++} f&&!/^ *- /{f=0} END{print n+0}' /etc/crowdsec/parsers/s02-enrich/0-nixos-generated.yaml 2>/dev/null)
-  (( ${v:-0} > 0 )) && pass crowdsec.owner-ips "$v owner WAN address(es) whitelisted" || warn crowdsec.owner-ips "no owner WAN address whitelisted (old cluster had two; homelab.security.whitelistIps is empty, set it privately)"
+  v=$(grep -hoE '^ *ip: *\[[^]]+\]' /run/secrets/rendered/crowdsec-owner-whitelist.yaml 2>/dev/null | tr ',' '\n' | wc -l)
+  (( ${v:-0} > 0 )) && [[ -e /etc/crowdsec/parsers/s02-enrich/owner-wan-whitelist.yaml ]] && pass crowdsec.owner-ips "$v owner WAN address(es) whitelisted from sops" || fail crowdsec.owner-ips "owner WAN whitelist parser missing or empty (crowdsec/OWNER_WAN_IPS in sops, security.nix)"
 }
 
 # ============================================================================ MAIN

@@ -1,12 +1,12 @@
 # Lightweight WebDAV file service replacing Nextcloud: native services.sftpgo
 # (nixpkgs 2.7.6) with the web client and WebDAV enabled, bound to loopback behind Caddy.
 # Data under /tank/apps/files. SFTP/FTP stay disabled (port 0).
-# TODO: OIDC login through Authentik. Create an OIDC application/provider in Authentik
-# (redirect https://files.<domain>/web/oidc/redirect), then add the placeholders below to
-# settings.httpd.bindings[0].oidc (config_url, client_id, redirect_base_url, scopes,
-# username_field) and supply client_secret from the sops file (files/FILES_OIDC_CLIENT_SECRET, to add; declare
-# a sops.secrets."files/FILES_OIDC_CLIENT_SECRET" entry when wiring, see secrets/README.md). Until then, create
-# local users in the web admin (https://files.<domain>/web/admin).
+# OIDC login through Authentik (application `files`, client id files-oidc, redirect
+# https://files.<domain>/web/oidc/redirect; the old Nextcloud logged in the same way). The client secret is
+# files/FILES_OIDC_CLIENT_SECRET in sops, read by SFTPGo from a file. Users are matched by the
+# preferred_username claim to EXISTING SFTPGo users (they keep their home directories); SFTPGo creates no
+# user on first OIDC login (no pre-login hook) and, without role_field, OIDC never yields an admin.
+# Create the users in the web admin (https://files.<domain>/web/admin) with the Authentik usernames.
 { config, lib, ... }:
 let
   domain = config.homelab.apps.domain;
@@ -14,6 +14,11 @@ in
 {
   # sftpgo's nixpkgs license is marked unfreeRedistributable; allow only it.
   homelab.unfreePackages = [ "sftpgo" ];
+
+  sops.secrets."files/FILES_OIDC_CLIENT_SECRET" = {
+    owner = "sftpgo";
+    restartUnits = [ "sftpgo.service" ];
+  };
 
   services.sftpgo = {
     enable = true;
@@ -25,7 +30,14 @@ in
           port = 8090;
           enable_web_admin = true;
           enable_web_client = true;
-          # oidc = { config_url = ""; client_id = ""; redirect_base_url = "https://files.${domain}"; };
+          oidc = {
+            config_url = "https://authentik.${domain}/application/o/files/";
+            client_id = "files-oidc";
+            client_secret_file = config.sops.secrets."files/FILES_OIDC_CLIENT_SECRET".path;
+            redirect_base_url = "https://files.${domain}";
+            scopes = [ "openid" "profile" "email" ];
+            username_field = "preferred_username";
+          };
         }
       ];
       webdavd.bindings = [

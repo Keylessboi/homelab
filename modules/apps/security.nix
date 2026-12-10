@@ -73,8 +73,8 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Extra IPs CrowdSec must never ban (the owner's public WAN addresses). Set them in a
-        private, untracked file, not in this repository.
+        Extra IPs CrowdSec must never ban. The owner's public WAN addresses are NOT set here: they come
+        from sops (crowdsec/OWNER_WAN_IPS) at runtime. Never put addresses in this repository.
       '';
     };
   };
@@ -224,6 +224,25 @@ in
         ];
       };
     };
+
+    # The owner's public WAN addresses (the household ISP flips between two) are in sops
+    # (crowdsec/OWNER_WAN_IPS, comma separated) and rendered into their own parser file at runtime,
+    # so the public repo carries no addresses. The old ConfigMap owner-ip-whitelist did the same job.
+    sops.secrets."crowdsec/OWNER_WAN_IPS" = { };
+    sops.templates."crowdsec-owner-whitelist.yaml" = {
+      owner = config.services.crowdsec.user;
+      group = config.services.crowdsec.group;
+      restartUnits = [ "crowdsec.service" ];
+      content = ''
+        name: custom/owner-wan-whitelist
+        description: "Never ban the owner's own public addresses"
+        whitelist:
+          reason: "owner public addresses"
+          ip: [${config.sops.placeholder."crowdsec/OWNER_WAN_IPS"}]
+      '';
+    };
+    systemd.tmpfiles.settings."10-crowdsec-owner-whitelist"."/etc/crowdsec/parsers/s02-enrich/owner-wan-whitelist.yaml"."L+".argument =
+      config.sops.templates."crowdsec-owner-whitelist.yaml".path;
 
     # Firewall bouncer (nftables). The API key is crowdsec-bouncer-key/CROWDSEC_BOUNCER_KEY (same key the
     # cluster's Traefik bouncer used); the module's auto-register

@@ -23,6 +23,7 @@ json=$(nix eval --json "path:$PWD#nixosConfigurations.$HOST.config" --apply 'c: 
   simulation = c.services.crowdsec.settings.simulation;
   templates = builtins.mapAttrs (n: t: t.content) c.sops.templates;
   secrets = builtins.attrNames c.sops.secrets;
+  sftpgo = c.services.sftpgo.settings;
   vhosts = builtins.mapAttrs (n: v: v.extraConfig) c.services.caddy.virtualHosts;
 }')
 
@@ -58,6 +59,13 @@ check("qui.oidc.client", "QUI__OIDC_CLIENT_ID=" in tpl("qui.env") and "QUI__OIDC
 nd = c["navidrome"]
 check("navidrome.proxy-auth", nd.get("ReverseProxyUserHeader") == "X-authentik-username" and nd.get("ReverseProxyWhitelist"),
       "ReverseProxyUserHeader/Whitelist missing (forward-auth users would see Navidrome's own login)")
+
+sf = c["sftpgo"]["httpd"]["bindings"][0].get("oidc", {})
+check("sftpgo.oidc", "/application/o/files/" in sf.get("config_url", "") and sf.get("client_secret_file")
+      and sf.get("username_field") == "preferred_username" and "role_field" not in sf,
+      "SFTPGo OIDC block missing (no admin mapping via role_field is intended)")
+check("crowdsec.owner-whitelist", "ip: [<SOPS:" in tpl("crowdsec-owner-whitelist.yaml"),
+      "owner WAN whitelist is not rendered from sops")
 
 # --- forward auth on every protected host (old: authentik-forward-auth middleware)
 for h in ("lidarr", "navidrome", "qui", "octo", "dash"):
