@@ -14,6 +14,12 @@ auto-fix queue. See docs/log-watcher.md.
   homelab-log-watcher                  normal run (timer)
   homelab-log-watcher --dry-run        print what would be filed, change nothing
   homelab-log-watcher --dry-run --since -24h   same over a time window (ignores the cursor) for tuning
+  homelab-log-watcher --smoke RESULTS.jsonl [--smoke-confirm RERUN.jsonl]
+                                       turn the FAIL/WARN lines of a smoke-test run into issues (source smoke-test)
+
+Besides log errors the journal scan also finds jobs that "finished but partially failed": a unit that
+exits 0 but logs HOMELAB_RESULT failed=N (the convention, docs/log-watcher.md) or a generic summary such
+as "DONE: ... failed=N" with N > 0 is an issue of kind "result".
 """
 import argparse
 import hashlib
@@ -40,6 +46,8 @@ JOURNALCTL = os.environ.get("LW_JOURNALCTL", "journalctl")
 SYSTEMCTL = os.environ.get("LW_SYSTEMCTL", "systemctl")
 CURL = os.environ.get("LW_CURL", "curl")
 STATE_FILE = os.path.join(STATE_DIR, "state.json")
+SMOKE_IGNORE_FILE = os.environ.get("LW_SMOKE_IGNORE_FILE", "")
+SMOKE_MAX_NEW = int(os.environ.get("LW_SMOKE_MAX_NEW", "8"))
 KEEP_S = 7 * 86400
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -58,6 +66,30 @@ ERR_PATTERNS = [re.compile(p) for p in (
     r"(?i)unhandled (?:exception|rejection)",
     r"^[EF]\d{4} \d\d:\d\d:\d\d",              # klog / glog
 )]
+# "Finished but partially failed" jobs. Convention: a final line "HOMELAB_RESULT failed=N [k=v ...]".
+# Fallback for jobs that do not know it: a completion word and a failure count on the same line.
+RESULT_LINE = re.compile(r"\bHOMELAB_RESULT\b(.*)")
+RESULT_KEYS = ("failed", "failures", "errors", "error")
+RESULT_FALLBACK = re.compile(
+    r"(?i)\b(?:done|finished|completed?|summary|result)\b[^\n]{0,200}?"
+    r"(?:\b(?:failed|errors?|failures?)\s*[=:]\s*(\d+)|(?<![=\w.])(\d+)\s+(?:failed|errors?|failures?)\b)")
+
+
+def result_failures(msg):
+    """Number of failures a finished-job summary line reports (0 when none or not a summary line)."""
+    m = RESULT_LINE.search(msg)
+    if m:
+        n = 0
+        for k, v in re.findall(r"(\w+)=(\d+)", m.group(1)):
+            if k in RESULT_KEYS:
+                n += int(v)
+        return n
+    m = RESULT_FALLBACK.search(msg)
+    if m:
+        return int(m.group(1) or m.group(2))
+    return 0
+
+
 JSON_LEVEL_KEYS = ("level", "severity", "lvl", "levelname", "log.level", "loglevel")
 JSON_ERR = {"error", "err", "fatal", "critical", "crit", "panic", "alert", "emerg", "dpanic", "eror"}
 
@@ -149,7 +181,7 @@ def label(e):
 # Lines from these units are never findings (feedback loop: the watcher's own "filed ... [log] <quoted
 # error>" lines and the auto-fix output quote the original ERROR text and would file new issues forever).
 # Only their unit failures count (failed_units/restarts are not affected).
-SELF_UNIT_RX = re.compile(r"^(homelab-log-watcher|homelab-autofix[^.]*)\.service$")
+SELF_UNIT_RX = re.compile(r"^(homelab-log-watcher|homelab-smoke-scheduled|homelab-autofix[^.]*)\.service$")
 SELF_IDENTS = {"homelab-complaints", "homelab-log-watcher", "homelab-agent-run"}
 # Devices homelab-spindown-idle stopped on purpose: the next probe of a stopped disk logs kernel I/O
 # errors ("Not Ready, initializing command required") that are expected while it is listed there.
@@ -256,6 +288,21 @@ def scan(cursor, since, ignore, stats):
         if not msg or not msg.strip():
             continue
         container = "CONTAINER_NAME" in e or e.get("_COMM") == "conmon"
+        nfail = result_failures(msg[:4000])
+        if nfail > 0:
+            name = label(e)
+            text = msg.strip()[:2000]
+            if any(r.search(name + ": " + text) for r in ignore):
+                stats["ignored"] += 1
+                continue
+            fp = fingerprint(name, "result")
+            h = hits.setdefault(fp, {"fp": fp, "unit": name, "kind": "result", "count": 0, "samples": [],
+                                     "title": "finished, but %d failures reported (the job exited normally)" % nfail})
+            h["count"] += 1
+            s = redact(text)[:300]
+            if len(h["samples"]) < 3 and s not in h["samples"]:
+                h["samples"].append(s)
+            continue
         if not is_error(e, msg[:4000], container):
             continue
         name = label(e)
@@ -353,9 +400,9 @@ def issue_text(i):
 
 
 def file_issue(i):
-    sev = "annoying" if i["kind"] == "log" else "broken"
-    r = run([COMPLAINTS, "add", "--source", "log-watcher", "--app", app_for(i["unit"]), "--severity", sev,
-             issue_text(i)])
+    sev = i.get("sev") or ("annoying" if i["kind"] == "log" else "broken")
+    r = run([COMPLAINTS, "add", "--source", i.get("source", "log-watcher"), "--app", i.get("app") or app_for(i["unit"]),
+             "--severity", sev, i.get("text") or issue_text(i)])
     if r.returncode != 0:
         log("homelab-complaints add failed: " + r.stderr.strip()[:200])
         return None
@@ -367,6 +414,8 @@ def notify(i, cid):
         return
     title = "homelab: %s" % i["unit"]
     body = "%s (%s). Issue %s on the dashboard." % (i["title"], i["kind"], cid)
+    if i.get("note"):
+        body = "%s %s" % (i["note"], body)
     r = run([CURL, "-s", "--max-time", "15", "-K", NTFY_CONF, "-o", "/dev/null", "-H", "Title: " + title.encode("ascii", "replace").decode(),
              "-H", "Tags: warning", "--data-binary", body.encode("ascii", "replace").decode()])
     if r.returncode != 0:
@@ -374,7 +423,7 @@ def notify(i, cid):
 
 
 def enqueue(i, cid):
-    if not QUEUE_DIR or NO_AUTOFIX_RE.search(i["unit"]):
+    if not QUEUE_DIR or NO_AUTOFIX_RE.search(i["unit"]) or i.get("no_autofix"):
         return False
     os.makedirs(QUEUE_DIR, exist_ok=True)
     rec = {"id": cid, "fp": i["fp"], "unit": i["unit"], "kind": i["kind"], "ts": int(time.time())}
@@ -386,10 +435,197 @@ def enqueue(i, cid):
     return True
 
 
+# ----------------------------------------------------------------------------- smoke-test results
+# scripts/smoke-test.sh --scheduled --results FILE (modules/base/smoke-scheduled.nix) -> issues, routed
+# exactly like journal issues (complaint, ntfy, auto-fix queue). One issue per check name:
+#   unchanged FAIL/WARN      not filed again (state["smoke"][check])
+#   WARN -> FAIL             new complaint, the old one is closed as superseded
+#   changed text or worse    a note on the open complaint plus an ntfy push (at most one per 5 h per check)
+#   check passes again       the complaint is resolved
+#   smoke-ignore.txt         "ignore: REGEX" or a bare REGEX (full match on the check name): never an issue;
+#                            "report-only: REGEX": complaint and ntfy but no auto-fix (owner decides)
+#   WARN marked "off by design" or TODO (known manual step): not an issue
+SMOKE_NOISE_RE = re.compile(r"off by design|\bTODO\b")
+SMOKE_ESC_COOLDOWN_S = 5 * 3600
+SMOKE_REFILE_S = 24 * 3600
+SMOKE_GROWTH = 1.25
+RANK = {"WARN": 1, "FAIL": 2}
+
+
+def load_smoke_ignore():
+    ign, ro = [], []
+    if SMOKE_IGNORE_FILE and os.path.exists(SMOKE_IGNORE_FILE):
+        for ln in open(SMOKE_IGNORE_FILE):
+            ln = ln.split(" #")[0].strip()
+            if not ln or ln.startswith("#"):
+                continue
+            kind = "ignore"
+            for pre in ("ignore:", "report-only:"):
+                if ln.startswith(pre):
+                    kind, ln = pre[:-1], ln[len(pre):].strip()
+            try:
+                (ro if kind == "report-only" else ign).append(re.compile(ln))
+            except re.error as ex:
+                log("bad smoke-ignore regex %r: %s" % (ln, ex))
+    return ign, ro
+
+
+def read_smoke(path):
+    meta, res = {}, {}
+    for ln in open(path):
+        try:
+            d = json.loads(ln)
+        except ValueError:
+            continue
+        if d.get("meta"):
+            meta = d
+        elif d.get("name"):
+            res[d["name"]] = d
+    return meta, res
+
+
+def complaint_status():
+    r = run([COMPLAINTS, "list", "--json"])
+    out = {}
+    for ln in r.stdout.splitlines():
+        try:
+            c = json.loads(ln)
+            out[c["id"]] = c.get("status", "open")
+        except (ValueError, KeyError):
+            pass
+    return out
+
+
+def peak(detail):
+    n = [int(x) for x in re.findall(r"\d+", detail)]
+    return max(n) if n else 0
+
+
+def smoke_issue(name, r, ro):
+    det = redact(r["detail"])[:400]
+    text = ("[smoke-test] %s: %s\ncheck: %s\nsection: %s\nstatus: %s\ndetail: %s\n"
+            "run: scripts/smoke-test.sh --no-color (find this check name); accepted on purpose: add it to "
+            "modules/base/log-watcher/smoke-ignore.txt with a reason" % (name, det[:160], name, r.get("section", ""), r["status"], det))
+    return {"fp": fingerprint("smoke", name), "unit": "smoke:" + name, "kind": "smoke", "title": det[:120],
+            "count": 1, "samples": [], "source": "smoke-test", "sev": "broken" if r["status"] == "FAIL" else "annoying",
+            "text": text[:1900], "no_autofix": ro}
+
+
+def smoke_run(state, path, confirm_path, dry):
+    now = time.time()
+    meta, cur = read_smoke(path)
+    if not cur:
+        log("smoke: no results in %s" % path)
+        return 1
+    if confirm_path and os.path.exists(confirm_path):
+        _, again = read_smoke(confirm_path)
+        for n, r in cur.items():          # a FAIL that is fine on the immediate re-run was a transient (deploy, restart)
+            if r["status"] == "FAIL" and again.get(n, {}).get("status") == "PASS":
+                r["status"] = "SKIP"
+                r["detail"] = "transient: passed on the re-run"
+    ign, ro = load_smoke_ignore()
+    sm = state.setdefault("smoke", {})
+    cs = complaint_status()
+    nnew = nresolved = nesc = ndup = 0
+
+    def close(name, how, note):
+        nonlocal nresolved
+        st = sm.pop(name, None)
+        if st and st.get("id") and cs.get(st["id"]) == "open":
+            if not dry:
+                run([COMPLAINTS, how, st["id"], note])
+            nresolved += 1
+            log("smoke: %s %s: %s" % (how, name, note))
+
+    def file_new(name, r):
+        nonlocal nnew
+        i = smoke_issue(name, r, any(x.fullmatch(name) for x in ro))
+        if dry:
+            log("WOULD FILE [smoke] %s %s: %s" % (r["status"], name, r["detail"][:160]))
+            nnew += 1
+            return
+        cid = file_issue(i)
+        sm[name] = {"id": cid, "status": r["status"], "sig": re.sub(r"\d+", "#", r["detail"]), "peak": peak(r["detail"]),
+                    "filed": now, "esc": now, "seen": now}
+        nnew += 1
+        log("filed %s [smoke] %s %s: %s" % (cid, r["status"], name, r["detail"][:120]))
+        if cid:
+            notify(i, cid)
+            if enqueue(i, cid):
+                state["queued"] = True
+
+    for name, r in sorted(cur.items(), key=lambda kv: (-RANK.get(kv[1]["status"], 0), kv[0])):
+        stt, det = r["status"], r["detail"]
+        st = sm.get(name)
+        if stt == "SKIP":
+            continue
+        if stt == "PASS" or (stt == "WARN" and SMOKE_NOISE_RE.search(det)):
+            if st:
+                close(name, "resolve", "smoke check passes again" if stt == "PASS" else "check now reports an expected state (off by design / TODO)")
+            continue
+        if any(x.fullmatch(name) for x in ign):
+            if st:
+                close(name, "wontfix", "acknowledged in smoke-ignore.txt")
+            continue
+        if st is None:
+            if nnew >= SMOKE_MAX_NEW:
+                log("smoke: %s waits for the next run (new-issue cap)" % name)
+                continue
+            file_new(name, r)
+            continue
+        status = cs.get(st.get("id"))
+        if status == "wontfix":                       # the owner (or the agent) accepted it: stay quiet while it fails
+            st["seen"] = now
+            ndup += 1
+            continue
+        if status != "open":                          # closed while the check still fails: ask again, but not daily
+            if now - st.get("filed", 0) >= SMOKE_REFILE_S and nnew < SMOKE_MAX_NEW:
+                sm.pop(name, None)
+                file_new(name, r)
+            else:
+                ndup += 1
+            continue
+        if RANK[stt] > RANK.get(st["status"], 0):     # WARN -> FAIL: a new, louder complaint
+            if not dry and nnew < SMOKE_MAX_NEW:
+                old = st.get("id")
+                sm.pop(name, None)
+                file_new(name, r)
+                if old:
+                    run([COMPLAINTS, "resolve", old, "superseded: the check is now FAIL (see the newer complaint)"])
+            nesc += 1
+            continue
+        sig, pk = re.sub(r"\d+", "#", det), peak(det)
+        worse = pk > st.get("peak", 0) * SMOKE_GROWTH and pk - st.get("peak", 0) >= 1
+        changed = sig != st.get("sig")
+        if (worse or changed) and now - st.get("esc", 0) >= SMOKE_ESC_COOLDOWN_S:
+            why = "worse" if worse else "changed"
+            msg = "%s since filing: now %s (was %s)" % (why, redact(det)[:300], redact(st.get("sig", ""))[:100])
+            if not dry:
+                run([COMPLAINTS, "note", st["id"], msg])
+                i = smoke_issue(name, r, False)
+                i["note"] = "Check %s %s." % (name, why)
+                notify(i, st["id"])
+                st.update(sig=sig, peak=pk, esc=now)
+            nesc += 1
+            log("smoke: %s %s" % (name, why))
+        else:
+            if not changed:
+                st["peak"] = max(st.get("peak", 0), pk) if pk <= st.get("peak", 0) else st.get("peak", 0)
+            ndup += 1
+        st["seen"] = now
+    if meta.get("full"):                              # a complete run that no longer has the check at all
+        for name in [n for n in sm if n not in cur]:
+            close(name, "resolve", "the check no longer exists in the smoke test")
+    log("smoke done: checks=%d new=%d escalated=%d resolved=%d unchanged=%d" % (len(cur), nnew, nesc, nresolved, ndup))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--since", help="read this journal window instead of using the cursor (e.g. -24h)")
+    ap.add_argument("--smoke", metavar="RESULTS", help="file issues from a smoke-test --results file")
+    ap.add_argument("--smoke-confirm", metavar="RESULTS", help="immediate re-run: a FAIL that passes there is ignored")
     a = ap.parse_args()
     dry = a.dry_run
     t0 = time.time()
@@ -400,6 +636,16 @@ def main():
     except (OSError, ValueError):
         state = {}
     state.setdefault("issues", {})
+    if a.smoke:
+        rc = smoke_run(state, a.smoke, a.smoke_confirm, dry)
+        if not dry:
+            tmp = STATE_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(state, f)
+            os.rename(tmp, STATE_FILE)
+            if QUEUE_DIR and os.path.isdir(QUEUE_DIR) and any(x.endswith(".json") for x in os.listdir(QUEUE_DIR)):
+                run([SYSTEMCTL, "start", "--no-block", AUTOFIX_UNIT])
+        return rc
     ignore = load_ignore()
     stats = {"entries": 0, "ignored": 0}
 
@@ -466,4 +712,4 @@ def main():
            sum(1 for c in cands.values() if c["kind"] != "log"), time.time() - t0))
 
 
-main()
+sys.exit(main() or 0)

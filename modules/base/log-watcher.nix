@@ -18,6 +18,10 @@ let
     (builtins.readFile ./log-watcher/ignore.txt
       + "\n# homelab.logWatcher.ignore\n" + lib.concatStringsSep "\n" cfg.ignore + "\n");
 
+  smokeIgnoreFile = pkgs.writeText "smoke-ignore.txt"
+    (builtins.readFile ./log-watcher/smoke-ignore.txt
+      + "\n# homelab.logWatcher.smokeIgnore\n" + lib.concatStringsSep "\n" cfg.smokeIgnore + "\n");
+
   watcherPy = pkgs.writers.writePython3Bin "homelab-log-watcher-py" { doCheck = false; }
     (builtins.readFile ./log-watcher/watcher.py);
   autofixPy = pkgs.writers.writePython3Bin "homelab-autofix-py" { doCheck = false; }
@@ -28,6 +32,7 @@ let
 
   watcherEnv = {
     LW_IGNORE_FILE = ignoreFile;
+    LW_SMOKE_IGNORE_FILE = smokeIgnoreFile;
     LW_APPS = builtins.toJSON (config.homelab.dashboard.apps or [ "other" ]);
     LW_DEDUPE_HOURS = cfg.dedupeHours;
     LW_MAX_ENTRIES = cfg.maxEntriesPerRun;
@@ -74,6 +79,12 @@ in
         Extra Python regexes (searched in "<unit>: <message>") for lines that are never an issue.
         The shared list with the reasons is modules/base/log-watcher/ignore.txt.
       '';
+    };
+    smokeIgnore = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "report-only: qbit\\.port" ];
+      description = "Extra smoke-test acknowledgements (check-name regexes, optional report-only: prefix); shared list: modules/base/log-watcher/smoke-ignore.txt.";
     };
     dedupeHours = lib.mkOption { type = lib.types.int; default = 12; description = "One issue per fingerprint per this many hours."; };
     maxEntriesPerRun = lib.mkOption { type = lib.types.int; default = 20000; description = "Journal entries read per run (the rest waits for the next run)."; };

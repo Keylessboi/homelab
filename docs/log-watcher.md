@@ -42,6 +42,23 @@ A new issue is filed with `homelab-complaints add --source log-watcher --app <ap
 to ntfy (the `octo/NTFY_URL` secret through the sops template `log-watcher-ntfy.conf`, passed to curl as
 a config file: the URL is never in a command line or log) and queued for auto-fix.
 
+## Jobs that finish but partly failed
+A oneshot that exits 0 can still have failed items. Convention: the job's last log line is
+`HOMELAB_RESULT failed=N [key=value ...]` (`failed`, `failures`, `errors` are summed). N > 0 files an issue of
+kind `result` (one per unit, `broken`) although the unit succeeded; `failed=0` is silent. Fallback without the
+convention: a line with `done`/`finished`/`completed`/`summary` and `failed=N`, `errors: N` or `N failures`, N > 0
+(a `progress:` line does not count). The journal scan only reads new entries, so a job that finished before the
+watcher existed is covered by a smoke check on its result instead (example: `music.errors`). Never hide
+failures behind exit 0 without one of these.
+
+## Smoke-test results
+`homelab-log-watcher --smoke RESULTS.jsonl [--smoke-confirm RERUN.jsonl]` is how `homelab-smoke-scheduled`
+(docs/testing.md) reports. Same routing as journal issues (`file_issue`, `notify`, `enqueue`), source `smoke-test`,
+state in the same `state.json` (`smoke`). Acknowledge with `modules/base/log-watcher/smoke-ignore.txt` or
+`homelab.logWatcher.smokeIgnore`: `ignore: <check regex>` or `report-only: <check regex>` (no auto-fix). A complaint
+closed as `wontfix` is respected while the check keeps failing; one closed as `resolved` while it still fails is
+filed again after 24 h. `--dry-run` shows what would be filed.
+
 ## Auto-fix (`homelab-autofix`)
 Started by the watcher when the queue is not empty (never on a schedule). As user `travis`:
 1. Guards: one run at a time (flock), `homelab.logWatcher.autofix.maxRunsPerDay` (6) per UTC day, a

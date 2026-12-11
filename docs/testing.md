@@ -28,6 +28,20 @@ What the levels mean:
   attachments, Tailscale not logged in).
 - SKIP: opt-in check not run.
 
+### Scheduled run and reporting
+`modules/base/smoke-scheduled.nix`: `homelab-smoke-scheduled.timer` ticks every 30 min; the unit runs
+`scripts/smoke-test.sh --scheduled --results /var/lib/homelab-smoke/results.jsonl` when 6 h passed since the
+last run or a new GitOps deploy settled (5 min), and skips (retried at the next tick) while gaming mode is active or a
+`WolfSteam_*` container runs. It is niced and ioniced. `--scheduled` is the light mode: no kill-switch, no third-party
+AirVPN lookups, `smartctl -n standby` (a stopped disk stays stopped), report in `/var/lib/homelab-smoke/last.md`.
+If a FAIL shows up the whole run is repeated after 2 min and a FAIL that passes the second time is treated as
+transient. `homelab-log-watcher --smoke` then files issues (complaint source `smoke-test`, ntfy, auto-fix
+queue) for every FAIL and every WARN that is not marked `off by design` / `TODO`: deduplicated per check name,
+a note + push when the detail changes or the number in it grows by 25 % (at most every 5 h), WARN to FAIL files a
+new louder complaint, auto-resolved when the check passes (or no longer exists). Acknowledge a known state in
+`modules/base/log-watcher/smoke-ignore.txt` (reason in a comment). `timer.smoke-scheduled` checks that the
+timer exists and a real run happened in the last 14 h. Check names must stay stable: they are the dedup key.
+
 ### Migration parity (`--only parity`, `scripts/check-parity.sh`)
 
 Config that lived outside the databases on the old cluster (see "Migration parity" in

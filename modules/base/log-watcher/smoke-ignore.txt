@@ -1,0 +1,14 @@
+# Smoke-test checks the owner knows about and accepts. One entry per line, matched (full match, regex)
+# against the check name shown by scripts/smoke-test.sh. Put the reason in a comment.
+#   ignore: REGEX       never an issue (a bare REGEX means the same)
+#   report-only: REGEX  complaint and ntfy push, but the auto-fix agent is not started (owner decides,
+#                       or the fix is outside the server: router, VPN provider, owner's data)
+# WARNs whose detail says "off by design" or "TODO" are never issues, no entry needed.
+# See docs/log-watcher.md (smoke-test results) and docs/testing.md.
+
+# The migration transcode copied some files as-is: re-converting or accepting them is the owner's call.
+report-only: music\.errors
+# qBittorrent is "firewalled": the AirVPN port forward / VPN provider side, not fixable from the server.
+report-only: qbit\.connection
+# Providers of retired apps in Authentik: removal candidates, never removed automatically.
+report-only: authentik\.stale

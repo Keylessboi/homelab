@@ -170,6 +170,24 @@ timer_check() {
   else pass "$name" "timer active, last run $(human_age $age) ago, result ${res:-success}"; fi
 }
 
+# The scheduled smoke test (modules/base/smoke-scheduled.nix) must really have run lately; a skipped run
+# (owner gaming) does not count. Stamp /var/lib/homelab-smoke/last-start is written when a run begins.
+smoke_fresh() {
+  local act res st age
+  systemctl cat homelab-smoke-scheduled.timer >/dev/null 2>&1 || { fail timer.smoke-scheduled "homelab-smoke-scheduled.timer not defined (modules/base/smoke-scheduled.nix)"; return; }
+  act=$(systemctl is-active homelab-smoke-scheduled.timer 2>/dev/null); res=$(sd homelab-smoke-scheduled.service Result)
+  [[ $act == active ]] || { fail timer.smoke-scheduled "timer is ${act:-missing}"; return; }
+  [[ $res == success || -z $res ]] || { fail timer.smoke-scheduled "last service result: $res"; return; }
+  st=$(cat /var/lib/homelab-smoke/last-start 2>/dev/null)
+  if [[ ! $st =~ ^[0-9]+$ ]]; then
+    (( SCHEDULED )) && pass timer.smoke-scheduled "first run in progress" || warn timer.smoke-scheduled "timer active but no scheduled run has happened yet"; return
+  fi
+  age=$(( now - st ))
+  if (( age <= 50400 )); then pass timer.smoke-scheduled "timer active, last real run $(human_age $age) ago"
+  elif [[ $(homelab-gaming-mode status 2>/dev/null) == *'"active": true'* ]]; then pass timer.smoke-scheduled "last real run $(human_age $age) ago (owner is gaming, runs are deferred)"
+  else warn timer.smoke-scheduled "last real run $(human_age $age) ago (expected within 14h; skipped while gaming)"; fi
+}
+
 # newest snapshot age of a dataset (seconds), empty if none
 snap_age() {
   local t; t=$(zfs list -H -p -t snapshot -d 1 -o creation -s creation "$1" 2>/dev/null | tail -1)
@@ -782,10 +800,12 @@ sec_timers() {
     if [[ -e /var/lib/music-migration/transcode-complete ]]; then pass music.transcode "transcode finished: $(cat /var/lib/music-migration/transcode-complete)"
     elif systemctl is-active --quiet music-migration-transcode; then pass music.transcode "transcode running: $(jq -r '"seen \(.seen) converted \(.converted) copied \(.copied) failed \(.failed)"' /var/lib/music-opus/progress.json 2>/dev/null)"
     else warn music.transcode "transcode neither running nor complete (journalctl -u music-migration-transcode)"; fi
-    n=$(wc -l < /var/lib/music-opus/errors.txt 2>/dev/null || echo 0); (( n == 0 )) && pass music.errors "no conversion errors" || warn music.errors "$n entries in /var/lib/music-opus/errors.txt"
+    n=$(wc -l < /var/lib/music-opus/errors.txt 2>/dev/null || echo 0); mf=$(sed -nE 's/.* failed=([0-9]+).*/\1/p' /var/lib/music-migration/transcode-complete 2>/dev/null | head -1)
+    (( n == 0 && ${mf:-0} == 0 )) && pass music.errors "no conversion errors" || warn music.errors "${mf:-0} files failed the migration transcode (copied as-is), $n entries in /var/lib/music-opus/errors.txt (owner decides: owner/agent re-converts or accepts)"
     journalctl -u music-dataset -b --no-pager -o cat 2>/dev/null | grep -q 'CUTOVER PENDING' && warn music.cutover "music-dataset: cutover pending (docs/music-cutover.md step 3)"
   fi
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
+  smoke_fresh
   if systemctl cat homelab-autofix.service >/dev/null 2>&1; then
     local ar; ar=$(sd homelab-autofix.service Result)
     pass logwatcher.autofix "homelab-autofix.service present (last result ${ar:-never run}; queue: $(ls /var/lib/homelab-autofix/queue 2>/dev/null | wc -l) waiting)"
@@ -1014,12 +1034,21 @@ want parity && sec_parity
 printf '\n'; c 1; printf 'Summary: '; c 0
 printf '%d PASS, %d FAIL, %d WARN, %d SKIP\n' "$NPASS" "$NFAIL" "$NWARN" "$NSKIP"
 
-REPORT=${REPORT:-/root/smoke-test-$(date +%F).md}
+if (( SCHEDULED )); then REPORT=${REPORT:-/var/lib/homelab-smoke/last.md}; else REPORT=${REPORT:-/root/smoke-test-$(date +%F).md}; fi
+mkdir -p "$(dirname "$REPORT")"
+if [[ -n $RESULTS ]]; then   # machine-readable, one JSON object per line; line 1 says whether the run was complete
+  {
+    jq -nc --arg only "$ONLY" --argjson sched "$SCHEDULED" --argjson ts "$(date +%s)" '{meta:true, full:($only==""), scheduled:($sched==1), ts:$ts}'
+    for i in "${!R_ST[@]}"; do
+      jq -nc --arg n "${R_NAME[$i]}" --arg s "${R_ST[$i]}" --arg d "${R_DET[$i]}" --arg sec "${R_SEC[$i]}" '{name:$n, status:$s, detail:$d, section:$sec}'
+    done
+  } >"$RESULTS.tmp" && mv "$RESULTS.tmp" "$RESULTS"
+fi
 {
   echo "# Smoke test $(date '+%F %T %Z')"
   echo
   echo "Host: $(hostname), NixOS $(nixos-version 2>/dev/null), kernel $(uname -r), up $(awk '{d=int($1/86400);h=int($1%86400/3600);m=int($1%3600/60);printf "%dd %dh %dm",d,h,m}' /proc/uptime)"
-  echo "Flags: vpn-killswitch=$DO_KILLSWITCH only=${ONLY:-all}"
+  echo "Flags: vpn-killswitch=$DO_KILLSWITCH scheduled=$SCHEDULED only=${ONLY:-all}"
   echo
   echo "**Summary: $NPASS PASS, $NFAIL FAIL, $NWARN WARN, $NSKIP SKIP**"
   if (( NFAIL + NWARN > 0 )); then

@@ -350,6 +350,9 @@ def report(t0, final=False):
         "DONE" if final else "progress", s["seen"], s["converted"], s["copied"], s["skipped"], s["failed"],
         s["bytes_in"] / 1e9, s["bytes_out"] / 1e9, (s["converted"] + s["copied"] + s["skipped"]) / el))
     log(line)
+    if final:   # convention: modules/base/log-watcher (docs/log-watcher.md): a unit that can finish with failures says so
+        log("HOMELAB_RESULT failed=%d converted=%d copied=%d seen=%d errors_file=%s/errors.txt"
+            % (s["failed"], s["converted"], s["copied"], s["seen"], STATE_DIR))
     try:
         with open(os.path.join(STATE_DIR, "progress.json"), "w") as f:
             json.dump(dict(s, elapsed=int(el), updated=int(time.time()), final=final), f)

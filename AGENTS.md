@@ -162,6 +162,23 @@ and add a regex with a reason to `modules/base/log-watcher/ignore.txt` for harml
 leaving it open. Notes: `sudo homelab-complaints note <id> "<text>"` (does not close), `resolve`, `wontfix`.
 Details: `docs/log-watcher.md`.
 
+## Anything not working must be reported (no silent failures)
+The owner is told about every problem; nothing may sit in a log or a WARN line unseen.
+- `homelab-smoke-scheduled` runs `scripts/smoke-test.sh --scheduled` every 6 h and once after each deploy (never
+  while the owner is gaming) and `homelab-log-watcher --smoke` files every FAIL and every WARN that is not
+  "off by design" or a `TODO` as a complaint (source `smoke-test`) + ntfy push + auto-fix queue; deduplicated per
+  check name, escalated when it changes or worsens, auto-resolved when the check passes. A new check you add
+  to the smoke test is therefore reported automatically: make its WARN/FAIL detail say what is wrong, with
+  counts, and no content names, serials or public IPs. A WARN that is truly expected says `off by design` or
+  `TODO` in its detail, or gets a regex plus reason in `modules/base/log-watcher/smoke-ignore.txt`
+  (`report-only:` = file it but do not start auto-fix: owner decides).
+- No job may hide failures behind exit 0. A unit that can finish with failures (batch, migration, sync, import)
+  ends with one line `HOMELAB_RESULT failed=N [key=value ...]` in its log (see `music-opus.py`); N > 0 files an
+  issue even though the unit succeeded. The watcher also catches generic `DONE ... failed=N` summaries.
+- If you find something broken that you cannot fix now, file it: `sudo homelab-complaints add --source <you>
+  --severity broken "<what, counts, where the details are>"`. Do not just mention it in a report.
+- `smoke-test.sh --results FILE` writes the machine-readable results; `docs/testing.md`, `docs/log-watcher.md`.
+
 ## Dev environment
 All non-homelab development (app builds, cross-compiles, agent sessions) runs via `devrun` under
 `/srv/dev` (user `dev`, `dev.slice` limits, disposable dataset `rpool/dev`), never in

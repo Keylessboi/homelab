@@ -32,6 +32,9 @@ inside the rules.
   then the server switches within minutes).
 - Do not rewrite git history, no force push, push only to `origin master`.
 - Do not start or stop the `homelab-autofix` or `homelab-log-watcher` units.
+- Kind `smoke` (source smoke-test) means a check of `scripts/smoke-test.sh` is failing; kind `result` means a job
+  finished with failures. Re-run only that check's logic, fix the cause if it is safe; never re-convert, delete or
+  rewrite library files, and leave anything the text calls owner-decides alone.
 - If you are unsure, the fix is risky, needs the owner (secrets, money, accounts, hardware, DNS,
   physical work), or the cause is upstream and not fixable by configuration: do NOT change anything.
   Write the diagnosis and leave the issue open.

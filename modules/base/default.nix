@@ -18,6 +18,7 @@
     ./maintenance.nix
     ./agent.nix
     ./log-watcher.nix
+    ./smoke-scheduled.nix
     ./devenv.nix
   ];
 }
