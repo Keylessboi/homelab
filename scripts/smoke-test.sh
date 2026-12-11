@@ -650,6 +650,9 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: users|authentik Admins'); [[ $code == 200 ]] && jq -e '.cpu != null and (.disks|type=="array")' "$B" >/dev/null 2>&1 && pass dash.api "/api returns JSON for an admin header" || fail dash.api "/api with admin header: HTTP $code"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); jq -e '(.storage.apps|length) > 0 and (.storage.pools|length) > 0' "$B" >/dev/null 2>&1 && pass dash.storage "/api has storage data (datasets, pools)" || fail dash.storage "/api storage data missing (zfs list as the dashboard user?)"
   code=$(hc "$B" "$DH/api" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); jq -e '(.disk_io|length) > 0 and (.top_io|type=="array")' "$B" >/dev/null 2>&1 && pass dash.io "/api has per-disk and per-service I/O" || fail dash.io "/api disk_io/top_io missing"
+  code=$(hc "$B" "$DH/api/leaks"); [[ $code == 403 ]] && pass dash.leaks-auth "upstream drafts card needs the admin group ($code)" || fail dash.leaks-auth "/api/leaks without headers returned $code (expected 403)"
+  code=$(hc "$B" "$DH/api/leaks" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); [[ $code == 200 ]] && jq -e '.drafts|type=="array"' "$B" >/dev/null 2>&1 && pass dash.leaks "/api/leaks returns the drafts list for an admin header" || fail dash.leaks "/api/leaks with admin header: HTTP $code (leakwatch library on the dashboard PYTHONPATH?)"
+  code=$(hc "$B" "$DH/api/leaks/post" "" -X POST -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{"id":"x"}'); [[ $code == 403 ]] && pass dash.leaks-csrf "Post with a foreign Origin refused ($code)" || fail dash.leaks-csrf "foreign-origin leak POST got HTTP $code"
   code=$(hc "$B" "$DH/api/trials" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins'); [[ $code == 200 ]] && jq -e '.images|type=="array"' "$B" >/dev/null 2>&1 && pass dash.trials "/api/trials returns JSON for an admin header" || fail dash.trials "/api/trials HTTP $code"
   code=$(hc "$B" "$DH/trials/img/1/view/..%2f..%2fmanifest.json" "" -H 'X-Authentik-Username: smoke' -H 'X-Authentik-Groups: authentik Admins' --path-as-is); [[ $code == 404 ]] && pass dash.trials-path "trial file path traversal refused ($code)" || fail dash.trials-path "traversal probe got HTTP $code"
   code=$(hc "$B" "$DH/trials/img/1/view/original.ov.jpg"); [[ $code == 403 ]] && pass dash.trials-auth "trial media needs the admin group ($code)" || fail dash.trials-auth "trial media without headers got HTTP $code"
@@ -806,6 +809,15 @@ sec_timers() {
   fi
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
   smoke_fresh
+
+  # leak watch (modules/base/leakwatch.nix, docs/leakwatch.md)
+  if systemctl cat homelab-leakwatch.timer >/dev/null 2>&1; then
+    timer_check timer.leakwatch homelab-leakwatch 1800               # every 10 min
+    ls_age=$(( now - $(stat -c %Y /var/lib/homelab-leakwatch/samples.jsonl 2>/dev/null || echo 0) ))
+    (( ls_age < 1800 )) && pass leakwatch.store "memory samples fresh ($(human_age $ls_age) old, $(wc -l < /var/lib/homelab-leakwatch/samples.jsonl) points)" || fail leakwatch.store "memory sample store missing or stale (journalctl -u homelab-leakwatch)"
+    homelab-leakwatch status >/dev/null 2>&1 && pass leakwatch.cli "homelab-leakwatch status works" || warn leakwatch.cli "homelab-leakwatch status failed"
+    n=$(jq 'length' /var/lib/homelab-leakwatch/flags.json 2>/dev/null || echo 0); (( n == 0 )) && pass leakwatch.flags "no unit flagged for a memory leak" || pass leakwatch.flags "$n unit(s) flagged for a leak, handled by homelab-leakdiag (homelab-leakwatch status; dashboard card Upstream drafts)"
+  else warn leakwatch.timer "homelab-leakwatch.timer not defined (homelab.leakwatch.enable = false?)"; fi
   if systemctl cat homelab-autofix.service >/dev/null 2>&1; then
     local ar; ar=$(sd homelab-autofix.service Result)
     pass logwatcher.autofix "homelab-autofix.service present (last result ${ar:-never run}; queue: $(ls /var/lib/homelab-autofix/queue 2>/dev/null | wc -l) waiting)"

@@ -39,6 +39,7 @@ declared in this flake. Secrets live in `secrets/secrets.yaml`, encrypted with s
 | Octo + octo-sonic | `octo.` | `modules/apps/music/octo.nix` |
 | Dashboard + complaint form (admins only) | `dash.` | `modules/apps/dashboard.nix` |
 | Log watcher + Claude auto-fix (journald -> dashboard issues, ntfy) | timer, no web UI | `modules/base/log-watcher.nix` |
+| Memory-leak watch: sampler, detector, agent diagnosis, redacted upstream report (dashboard card) | timer, `dash.` card | `modules/base/leakwatch.nix` |
 | Game streaming (Wolf + Steam, Moonlight on the LAN, gaming only) | LAN ports only, no web UI | `modules/apps/gaming.nix` |
 | qui (qBittorrent UI) | `qui.` | `modules/apps/music/qui.nix` |
 | qBittorrent, slskd | VPN namespace only (AirVPN WireGuard, kill switch) | `modules/apps/music/{qbittorrent,slskd,vpn}.nix` |
@@ -75,6 +76,7 @@ CI (`.github/workflows/check.yml`) evaluates both flake configurations and build
 - `docs/gpu.md`: what runs on the GPU (VA-API encode, Steam), what cannot, and why
 - `docs/music-opus.md`: the library is Opus VBR 192 in its own dataset; conversion pipeline and rules
 - `docs/log-watcher.md`: journald log watcher, issues, automatic Claude diagnosis and fix
+- `docs/leakwatch.md`: memory-leak detection, diagnosis down to the upstream code, redacted upstream reports
 - `docs/backlog.md`: known follow-ups
 - `AGENTS.md` (imported by `CLAUDE.md`): instructions for the agent running on the server (health reviews and fixes); `docs/agent.md`: swapping the agent backend
 - `scripts/restore-after-install.sh`: the restore run used for the 2026-12-10 cutover

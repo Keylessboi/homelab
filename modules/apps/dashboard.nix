@@ -73,6 +73,11 @@ in
         DASH_ZFS = "${config.boot.zfs.package}/bin/zfs";
         DASH_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
         DASH_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
+        # upstream drafts card + Post button (docs/leakwatch.md): shared redaction/posting code
+        PYTHONPATH = "${config.homelab.leakwatch.lib}";
+        DASH_LEAK_STATE = "/var/lib/homelab-leakwatch";
+        LEAK_REDACT = config.homelab.leakwatch.redactJson;
+        SSL_CERT_FILE = "/etc/ssl/certs/ca-bundle.crt";
       };
       serviceConfig = {
         ExecStart = "${server}/bin/homelab-dashboard";
@@ -80,6 +85,10 @@ in
         SupplementaryGroups = [ "wolf-pin" ];
         StateDirectory = "homelab-dashboard";
         StateDirectoryMode = "0750";
+      } // lib.optionalAttrs config.homelab.leakwatch.tokenSecret {
+        # root reads the sops file, the unit only sees a private copy (never in the environment or a log)
+        LoadCredential = "upstream-token:${config.sops.secrets."github/UPSTREAM_ISSUE_TOKEN".path}";
+      } // {
         Restart = "on-failure";
         Nice = 10;
         MemoryMax = "64M";

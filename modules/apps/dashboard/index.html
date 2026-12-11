@@ -21,6 +21,8 @@ textarea{min-height:90px}button{background:var(--ac);color:#fff;border:0;margin-
 .btn{display:block;text-align:center;text-decoration:none;background:var(--ac);color:#fff;padding:8px;border-radius:6px;margin:8px 0}
 details{margin:2px 0 6px}summary{cursor:pointer}.sub{padding-left:12px}
 .wide{grid-column:1/-1}
+pre.pv{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:420px;overflow:auto}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}.btns{display:flex;gap:8px}.btns button{width:auto;flex:1}
 </style></head><body>
 <header><h1>Homelab dashboard</h1><span><a href="/trials">Trials</a> <span class="mut" id="meta">loading</span></span></header>
 <main>
@@ -37,6 +39,8 @@ details{margin:2px 0 6px}summary{cursor:pointer}.sub{padding-left:12px}
 <section class="card"><h2>Top by memory</h2><table id="tmem"></table></section>
 <section class="card"><h2>Top by disk I/O</h2><table id="tio"></table><div id="dio"></div>
 <div class="mut">Per-cgroup numbers come from io.stat: reads are attributed well, ZFS writes are issued by kernel threads and show up mostly in the per-disk lines.</div></section>
+<section class="card wide"><h2>Upstream drafts</h2><div id="leaks"></div>
+<div class="mut">Memory leaks found by the sampler and diagnosed by the server agent. A draft is posted to the upstream project only when you click Post (or automatically when every safety gate held: then it shows under Posted). Text is redacted by code; this is exactly what is sent.</div></section>
 <section class="card"><h2>Report a problem</h2>
 <form id="f"><label for="t">What is wrong</label><textarea id="t" maxlength="2000" required></textarea>
 <label for="a">Which app</label><select id="a"></select>
@@ -73,7 +77,7 @@ function render(d){
   fill($("claude"),cu?[row("remote-control",cu.state+(cu.sub&&cu.sub!==cu.state?" ("+cu.sub+")":""),cu.state==="active"?"ok":"bad"),row("since",cu.since||"-")]:[el("div","service not found","mut")]);
   const g=d.gitops;
   fill($("gitops"),g?[row("last result",g.result||"?",g.result==="success"?"ok":"bad"),row("last run",g.last_exit||"never"),row("deployed",g.deployed||"unknown")]:[el("div","unavailable","mut")]);
-  renderStorage(d.storage);
+  renderStorage(d.storage);renderLeaks(d.leaks);
   const dk=[];
   for(const x of d.disks){const p=100*x.used/x.total;dk.push(row(x.mount,gb(x.used)+" / "+gb(x.total),cls(p)),bar(p))}
   for(const p of d.pools||[])dk.push(row("pool "+p.name,p.health+" ("+p.cap+" full)",p.health==="ONLINE"?"ok":"bad"));
@@ -90,6 +94,53 @@ function render(d){
     b.append(h,el("div",c.text));for(const n of c.notes||[])b.append(el("div","Note: "+n.text,"mut"));if(c.note)b.append(el("div","Resolution: "+c.note,"mut"));return b});
   fill($("cl"),cl.length?cl:[el("div","None yet.","mut")]);
 }
+
+function spark(series){
+  const W=300,H=60,ns="http://www.w3.org/2000/svg",sv=document.createElementNS(ns,"svg");
+  sv.setAttribute("viewBox","0 0 "+W+" "+H);sv.setAttribute("width","100%");sv.setAttribute("height",H);
+  if(!series||series.length<2)return sv;
+  const ys=series.map(p=>p[1]),lo=Math.min(...ys),hi=Math.max(...ys,lo+1),n=series.length;
+  const pl=document.createElementNS(ns,"polyline");
+  pl.setAttribute("points",series.map((p,i)=>(i*(W-2)/(n-1)+1).toFixed(1)+","+(H-3-(p[1]-lo)*(H-6)/(hi-lo)).toFixed(1)).join(" "));
+  pl.setAttribute("fill","none");pl.setAttribute("stroke","currentColor");pl.setAttribute("stroke-width","2");sv.append(pl);return sv}
+async function leakAct(id,what,msg){
+  if(what==="post"&&!confirm("Post this to the public upstream tracker?\n\n"+msg))return;
+  try{const r=await fetch("/api/leaks/"+what,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+    const j=await r.json();if(!r.ok)alert(j.error||"failed");lastLeaks="";load()}catch(e){alert("failed: "+e.message)}}
+function evRows(e){const k=[];if(!e||e.growth_mib==null)return k;
+  k.push(row("anon memory",e.start_mib+" to "+e.end_mib+" MiB over "+e.hours+" h",e.growth_mib>0?"warn":""));
+  k.push(row("growth",e.growth_mib+" MiB ("+e.growth_pct+"%), "+e.slope_mib_day+" MiB/day"));
+  k.push(row("trend fit","monotone "+e.tau+", linear r2 "+e.r2+", biggest step "+Math.round(100*e.max_step_share)+"%"));return k}
+let lastLeaks="";
+function renderLeaks(L){
+  const sig=JSON.stringify(L);if(sig===lastLeaks)return;lastLeaks=sig;
+  const k=[];
+  if(!L||L.error){fill($("leaks"),[el("div",L?L.error:"unavailable","mut")]);return}
+  if(!L.flags.length&&!L.drafts.length&&!L.posted.length)k.push(el("div","No leaks flagged. The sampler runs every few minutes; a leak needs 24 h of steady growth to be flagged.","mut"));
+  for(const f of L.flags){const b=el("div",null,"c");
+    b.append(el("div",f.unit+" - "+f.kind,"warn"),...evRows(f.evidence),spark(f.evidence&&f.evidence.series));
+    if(f.diagnosis)b.append(el("div","Diagnosis ("+f.diagnosis.verdict+", "+f.diagnosis.confidence+"): "+f.diagnosis.summary,"mut"));
+    else b.append(el("div","Diagnosis pending or not run yet.","mut"));
+    k.push(b)}
+  for(const d of L.drafts){
+    const b=el("div",null,"c"),full=(d.kind==="issue"?d.title+"\n\n":"")+d.body;
+    b.append(el("div",d.unit+": "+(d.kind==="issue"?"new issue":"comment on #"+d.issue_number)+" to "+d.repo,"warn"),
+      el("div","verdict "+d.verdict+", confidence "+d.confidence+(d.version?", version "+d.version:""),"mut"),...evRows(d.evidence),spark(d.evidence&&d.evidence.series));
+    if(d.redactions.length)b.append(el("div","Redacted by code: "+d.redactions.join(", "),"mut"));
+    const dt=document.createElement("details"),sm=document.createElement("summary");sm.textContent="Full text that would be posted";
+    dt.append(sm,el("pre",full,"pv"));b.append(dt);
+    const bt=el("div",null,"btns"),pb=el("button",L.token_configured?"Post issue":"token not configured");
+    pb.disabled=!L.token_configured;pb.addEventListener("click",()=>leakAct(d.id,"post",d.repo+"\n"+(d.title||"comment")));
+    const db=el("button","Discard","sec");db.addEventListener("click",()=>leakAct(d.id,"discard"));bt.append(pb,db);b.append(bt);
+    if(!L.token_configured){const ta=el("textarea",full);ta.readOnly=true;ta.rows=6;
+      const a=el("a","Open "+d.target_url);a.href=d.target_url;a.target="_blank";a.rel="noopener noreferrer";
+      b.append(el("div","No upstream token: copy the text and post it yourself.","mut"),ta,a)}
+    k.push(b)}
+  if(L.posted.length){k.push(el("h2","Posted"));for(const p of L.posted){const b=el("div",null,"c");
+    b.append(el("span",(p.auto?"auto: ":"you: ")+p.unit+" - "+p.repo+" - "+(p.title||p.kind)+" "));
+    if(p.url&&p.url.startsWith("https://github.com/")){const a=el("a",p.url);a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";b.append(a)}
+    k.push(b)}}
+  fill($("leaks"),k)}
 function sv(a){const sv=a.logical-a.used;return sv>0?"saves "+gb(sv)+" ("+(a.logical/Math.max(a.used,1)).toFixed(2)+"x)":"no compression gain"}
 function renderStorage(s){
   const box=$("storage");

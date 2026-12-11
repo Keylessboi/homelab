@@ -19,6 +19,7 @@
     ./agent.nix
     ./log-watcher.nix
     ./smoke-scheduled.nix
+    ./leakwatch.nix
     ./devenv.nix
   ];
 }

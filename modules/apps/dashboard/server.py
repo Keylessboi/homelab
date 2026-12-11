@@ -11,10 +11,17 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:                                    # shared with homelab-leakwatch (PYTHONPATH from dashboard.nix)
+    import ghpost
+    from redact import redact
+except ImportError:
+    ghpost = None
 
 PORT = int(os.environ.get("DASH_PORT", "8097"))
 HOST = os.environ.get("DASH_HOST", "dash.invalid")
@@ -37,6 +44,10 @@ PIN_WAIT = ("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content
             "<p>Start pairing in Moonlight first (add host 192.168.1.67), then reload this page.</p>"
             "<p style='color:#777'>Checking again every 3 seconds.</p>")
 COMPLAINTS = os.path.join(STATE, "complaints.jsonl")
+LEAK_STATE = os.environ.get("DASH_LEAK_STATE", "/var/lib/homelab-leakwatch")
+LEAK_DECISIONS = os.path.join(STATE, "leak-decisions.jsonl")
+LEAK_TOKEN = os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "upstream-token")
+DRAFT_ID = re.compile(r"^\d{8}-\d{6}-[A-Za-z0-9]{1,24}$")
 CGROOT = "/sys/fs/cgroup"
 
 CACHE_TTL = 3.0
@@ -471,6 +482,84 @@ def add_complaint(user, app, sev, text):
         return rec, None
 
 
+# ---------------------------------------------------------------- upstream drafts (docs/leakwatch.md)
+def jsonl(path):
+    out = []
+    for ln in (rd(path, "") or "").splitlines():
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            pass
+    return out
+
+
+def token_configured():
+    return bool((rd(LEAK_TOKEN, "") or "").strip())
+
+
+def leaks():
+    """Pending drafts (exactly what would be posted), recently posted reports and the units currently flagged."""
+    if ghpost is None:
+        return {"error": "leakwatch library missing", "drafts": [], "posted": [], "flags": []}
+    decided = {r.get("id"): r for r in jsonl(LEAK_DECISIONS)}
+    auto = {r.get("id"): r for r in jsonl(os.path.join(LEAK_STATE, "posted.jsonl"))}
+    drafts, posted = [], []
+    d = os.path.join(LEAK_STATE, "drafts")
+    for n in sorted(os.listdir(d), reverse=True)[:60] if os.path.isdir(d) else []:
+        try:
+            dr = json.loads(rd(os.path.join(d, n), "{}"))
+            did = dr["id"]
+            path, _, title, body = ghpost.payload(dr)
+        except (ValueError, KeyError):
+            continue
+        done = decided.get(did) or auto.get(did)
+        if done:
+            if done.get("action") == "post" or done.get("auto"):
+                posted.append({"id": did, "unit": dr["unit"], "repo": dr["repo"], "kind": dr["kind"], "title": title,
+                               "url": done.get("url"), "ts": done.get("ts"), "auto": bool(done.get("auto"))})
+            continue
+        base = "https://github.com/" + dr["repo"]
+        drafts.append({"id": did, "unit": dr["unit"], "ts": dr["ts"], "kind": dr["kind"], "repo": dr["repo"],
+                       "issue_number": dr.get("issue_number"), "title": title, "body": body,
+                       "redactions": dr.get("redactions", []), "verdict": dr.get("verdict"), "confidence": dr.get("confidence"),
+                       "version": dr.get("version"), "evidence": dr.get("evidence", {}),
+                       "target_url": base + ("/issues/%d" % dr["issue_number"] if dr["kind"] == "comment" else "/issues/new")})
+    flags = []
+    for u, f in (json.loads(rd(os.path.join(LEAK_STATE, "flags.json"), "{}") or "{}")).items():
+        flags.append({"unit": u, "kind": f.get("kind"), "first": f.get("first"), "evidence": f.get("evidence", {}),
+                      "diagnosis": f.get("diagnosis")})
+    return {"drafts": drafts, "posted": posted[:20], "flags": flags, "token_configured": token_configured()}
+
+
+def leak_decide(user, did, action):
+    """Post or discard one draft. Returns (http code, body)."""
+    if ghpost is None or not DRAFT_ID.match(did or ""):
+        return 400, {"error": "bad request"}
+    try:
+        dr = json.loads(rd(os.path.join(LEAK_STATE, "drafts", did + ".json"), ""))
+    except ValueError:
+        return 404, {"error": "no such draft"}
+    os.makedirs(STATE, exist_ok=True)
+    fd = os.open(LEAK_DECISIONS, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o640)
+    with os.fdopen(fd, "r+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        if any(r.get("id") == did for r in jsonl(LEAK_DECISIONS)) or any(
+                r.get("id") == did for r in jsonl(os.path.join(LEAK_STATE, "posted.jsonl"))):
+            return 409, {"error": "already decided"}
+        rec = {"id": did, "unit": dr.get("unit"), "action": action, "ts": int(time.time()), "user": user}
+        if action == "post":
+            tok = (rd(LEAK_TOKEN, "") or "").strip()
+            if not tok:
+                return 409, {"error": "token not configured", "token_configured": False}
+            ok, res = ghpost.post(dr, tok)
+            if not ok:
+                return 502, {"error": res}
+            rec["url"] = res
+        f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+        f.flush()
+    return 200, rec
+
+
 # ---------------------------------------------------------------- http
 class H(BaseHTTPRequestHandler):
     server_version = "dash"
@@ -525,7 +614,10 @@ class H(BaseHTTPRequestHandler):
             d = dict(snapshot())
             d["complaints"] = load_complaints()[:100]
             d["user"] = user
+            d["leaks"] = leaks()
             self.send(200, d)
+        elif path == "/api/leaks":
+            self.send(200, leaks())
         else:
             self.send(404, {"error": "not found"})
 
@@ -564,7 +656,8 @@ class H(BaseHTTPRequestHandler):
         user = self.admin()
         if not user:
             return
-        if self.path.split("?")[0] != "/api/complaints":
+        path = self.path.split("?")[0]
+        if path not in ("/api/complaints", "/api/leaks/post", "/api/leaks/discard"):
             return self.send(404, {"error": "not found"})
         origin = self.headers.get("Origin") or ""
         ref = self.headers.get("Referer") or ""
@@ -579,6 +672,13 @@ class H(BaseHTTPRequestHandler):
             n = -1
         if n < 0 or n > MAX_BODY:
             return self.send(413, {"error": "body too large"})
+        if path != "/api/complaints":
+            try:
+                did = json.loads(self.rfile.read(n))["id"]
+            except (ValueError, KeyError, TypeError):
+                return self.send(400, {"error": "bad request"})
+            code, body = leak_decide(user, did, path.rsplit("/", 1)[1])
+            return self.send(code, body)
         try:
             d = json.loads(self.rfile.read(n))
             text, app, sev = d["text"], d["app"], d["severity"]

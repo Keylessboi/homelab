@@ -179,6 +179,15 @@ The owner is told about every problem; nothing may sit in a log or a WARN line u
   --severity broken "<what, counts, where the details are>"`. Do not just mention it in a report.
 - `smoke-test.sh --results FILE` writes the machine-readable results; `docs/testing.md`, `docs/log-watcher.md`.
 
+## Memory leaks
+`homelab-leakwatch` (timer, every 10 min) samples per-unit memory and flags steady growth or OOM kills; a flag starts
+`homelab-leakdiag`, which runs you with `modules/base/leakwatch/diag-prompt.md`: find the exact leaking code (profile the live
+process, diff two snapshots, map to the upstream source at the installed version), search upstream issues read-only, and
+save the result ONLY with `sudo homelab-leakwatch draft-save` (code redacts it; it posts automatically only when every gate
+holds, else the owner approves on the dashboard). You never hold the GitHub token and never post. Restarts and temporary
+profiling options only inside the maintenance window and never while gaming. `sudo homelab-leakwatch status`; details
+`docs/leakwatch.md`.
+
 ## Dev environment
 All non-homelab development (app builds, cross-compiles, agent sessions) runs via `devrun` under
 `/srv/dev` (user `dev`, `dev.slice` limits, disposable dataset `rpool/dev`), never in

@@ -72,4 +72,11 @@ port 1637), `qbittorrent-webui/QBITTORRENT_WEBUI_PBKDF2` (old qBittorrent.conf),
 `slskd/SLSKD_WEB_USERNAME` and `SLSKD_WEB_PASSWORD` (Octo's old slskd login).
 `slskd/SLSKD_USERNAME`/`SLSKD_PASSWORD` are the Soulseek network login.
 
+`github/UPSTREAM_ISSUE_TOKEN` (NOT in the file yet; the owner adds it): a fine-grained GitHub personal access token with
+only "Issues: read and write" on public repositories (no other scope, short expiry is fine). Used by the dashboard's
+Post button and by leakwatch's automatic report (`docs/leakwatch.md`). Add it with `sops secrets/secrets.yaml`
+(`github:` / `UPSTREAM_ISSUE_TOKEN: ...`), then set `homelab.leakwatch.tokenSecret = true` and push. Never set the option
+before the key exists: a declared key that is missing from the file breaks activation. Without it leaks are still detected,
+diagnosed and drafted; the card offers copyable text.
+
 Still to add when wired: `files/FILES_OIDC_CLIENT_SECRET` (SFTPGo OIDC, optional).
