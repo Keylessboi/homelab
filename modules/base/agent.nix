@@ -23,7 +23,7 @@ let
     export HOME=''${HOME:-${home}}
     export PATH=/run/wrappers/bin:${lib.makeBinPath [ pkgs.coreutils pkgs.git pkgs.openssh ]}:/etc/profiles/per-user/${cfg.user}/bin:/run/current-system/sw/bin:$PATH
     backend=${cfg.backend}
-    prompt="" cwd="" nopush=0 maxmin=20 model=${lib.escapeShellArg cfg.claude.model}
+    prompt="" cwd="" nopush=0 maxmin=20 model=${lib.escapeShellArg cfg.claude.model} budget=${lib.escapeShellArg cfg.claude.maxBudgetUsd}
     usage() { echo "usage: homelab-agent-run --prompt-file F --cwd D [--no-push] [--max-minutes N] [--model M]" >&2; exit 2; }
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -33,6 +33,7 @@ let
         --max-minutes) maxmin=$2; shift 2 ;;
         --model) model=$2; shift 2 ;;
         --backend) backend=$2; shift 2 ;;   # test/override: claude | custom
+        --max-budget-usd) budget=$2; shift 2 ;;
         *) usage ;;
       esac
     done
@@ -44,7 +45,7 @@ let
     case "$backend" in
       claude)
         args=(-p --permission-mode auto --permission-prompts none --output-format stream-json --verbose
-              --model "$model" --max-budget-usd ${lib.escapeShellArg cfg.claude.maxBudgetUsd})
+              --model "$model" --max-budget-usd "$budget")
         # Test runs: the prompt says "do not push" and the tool is denied as well.
         [ "$nopush" = 1 ] && args+=(--disallowedTools "Bash(git push:*)" "Bash(git * push*)")
         exec timeout --kill-after=30 "''${maxmin}m" ${lib.escapeShellArg cfg.claude.command} "''${args[@]}" < "$prompt"

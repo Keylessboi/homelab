@@ -17,6 +17,7 @@
     ./monitoring.nix
     ./maintenance.nix
     ./agent.nix
+    ./agent-jobs.nix
     ./log-watcher.nix
     ./smoke-scheduled.nix
     ./leakwatch.nix
