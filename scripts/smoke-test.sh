@@ -541,6 +541,15 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
     [[ -e /proc/$pid/root$mloc/thumbs/.immich && -e /proc/$pid/root$mloc/encoded-video/.immich ]] && pass immich.markers ".immich markers present in thumbs/ and encoded-video/ (bind mounts)" || fail immich.markers ".immich marker missing under thumbs/ or encoded-video/ in immich-server's namespace (docs/storage.md)"
     nth=$(find /srv/apps/immich-cache/thumbs -type f ! -name .immich 2>/dev/null | head -50 | wc -l)
     (( nth > 0 )) && pass immich.thumbs "thumbs path has files on the NVMe cache dataset" || warn immich.thumbs "no thumbnail files in /srv/apps/immich-cache/thumbs (regenerate from admin jobs?)"
+    # Transcodes live on NVMe (/srv/apps/immich-cache/encoded-video); the tank path is only the mount point.
+    if [[ -n $PSQL ]]; then
+      local nenc nmiss=0 p
+      nenc=$(pq immich "select count(*) from asset_file where type='encoded_video'")
+      while IFS= read -r p; do [[ -z $p || -s /srv/apps/immich-cache/encoded-video/${p#"$mloc/encoded-video/"} ]] || nmiss=$((nmiss+1)); done \
+        < <(pq immich "select path from asset_file where type='encoded_video'")
+      (( nmiss == 0 )) && pass immich.encoded-video "${nenc:-0} transcodes referenced, all present on the NVMe cache" \
+        || fail immich.encoded-video "$nmiss of $nenc referenced transcodes missing in /srv/apps/immich-cache/encoded-video (re-run Transcode Videos > Missing)"
+    fi
   fi
   [[ -n $(find "$mloc/library" "$mloc/upload" -type f -print -quit 2>/dev/null) ]] && pass immich.originals-dir "originals present under library/ or upload/" || fail immich.originals-dir "no files under $mloc/{library,upload}"
 

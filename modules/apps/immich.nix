@@ -135,6 +135,15 @@ in
       group = config.services.immich.group;
       mode = "0700";
     };
+    # Visible on the host only (immich-server sees the NVMe bind mount over it): says where the files are.
+    "/tank/apps/immich/library/encoded-video/WHERE-ARE-THE-FILES.txt".f = {
+      mode = "0444";
+      argument = "Transcoded videos and thumbnails live on NVMe in /srv/apps/immich-cache/{encoded-video,thumbs}. They are bind-mounted here only inside immich-server's mount namespace, so this directory looks empty from the host. See docs/storage.md.";
+    };
+    "/tank/apps/immich/library/thumbs/WHERE-ARE-THE-FILES.txt".f = {
+      mode = "0444";
+      argument = "Transcoded videos and thumbnails live on NVMe in /srv/apps/immich-cache/{encoded-video,thumbs}. They are bind-mounted here only inside immich-server's mount namespace, so this directory looks empty from the host. See docs/storage.md.";
+    };
     "/srv/apps/immich-cache".d = {
       user = config.services.immich.user;
       group = config.services.immich.group;

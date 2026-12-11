@@ -115,3 +115,13 @@ Immich expects `thumbs/` and `encoded-video/` directly under its media location,
 thumbs and encoded-video (including their `.immich` markers) into
 `/srv/apps/immich-cache/{thumbs,encoded-video}` before first start, or let Immich create them
 on an empty media location and regenerate thumbnails from the admin jobs page.
+
+The bind mounts exist only inside immich-server's mount namespace (`BindPaths`). From the host,
+`/tank/apps/immich/library/{thumbs,encoded-video}` look empty (a `WHERE-ARE-THE-FILES.txt` pointer
+only): look in `/srv/apps/immich-cache/` instead, or `nsenter -t <immich-server pid> -m`. The
+smoke check `immich.encoded-video` verifies every transcode the database references exists there.
+Transcode policy is `required` (`modules/apps/immich.nix`): only videos browsers cannot play
+natively get a transcode, so most of the library has none by design. Audit 2026-12-11: 1014
+referenced transcodes present; 783 more files (about 34 GB, copied from the old cluster in the
+migration) belong to assets or a user that do not exist in this database. Untracked and
+regenerable; remove only with the owner's OK.
