@@ -115,6 +115,13 @@ that document).
   deploys that restart Wolf. Wait for gaming mode to end; if it can't wait, ask the owner first.
 - Reboots: only after confirming TPM2 unlock is enrolled and no downloads/imports/scrubs are running.
 
+## Maintenance window
+Restarts, temporary profiling restarts, reboots and other heavy agent work happen only in the nightly
+maintenance window, `homelab.maintenance.window` (default 01:00-05:00 server local time, `modules/base/maintenance.nix`);
+`homelab-maintenance-window` exits 0 inside it (`--quiet` for scripts). Outside it, only diagnosis that needs no
+restart. The gaming rule still wins: never while the owner is gaming. Other jobs (leak diagnosis, automatic
+updates) build on this one option; do not invent a second window.
+
 ## Installing a game the owner asks for
 Game streaming is documented in `docs/gaming.md` (Wolf + Steam, LAN only, gaming only). When the owner gives you
 a game installer, archive, link or magnet that they have the right to use (GOG, itch, Humble, their own backup),

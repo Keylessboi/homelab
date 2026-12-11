@@ -15,6 +15,7 @@
     ./tailscale.nix
     ./caddy.nix
     ./monitoring.nix
+    ./maintenance.nix
     ./agent.nix
     ./log-watcher.nix
     ./devenv.nix
