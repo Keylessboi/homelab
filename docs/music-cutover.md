@@ -78,6 +78,33 @@ Boot note: the old pool was renamed on disk to `oldtank` before the install (202
 verified with `zdb -l`), so `boot.zfs.extraPools = [ "tank" ]` is unambiguous. `music-migration-mounts`
 imports the old pool by guid and read-only anyway.
 
+## Readiness check (done 2026-12-11; repeat the quick parts right before the cutover)
+
+- Transcode finished: 2961 GB of FLAC became about 600 GB; 788 files failed to convert and were copied as-is
+  (listed in `/var/lib/music-opus/errors.txt`, open dashboard issue `music.errors`). Decide before step 2 whether
+  they are re-converted or accepted; the cutover does not depend on it (they play as they are).
+- cellarr prefers lossless: the music root's default profile ("Dolby/Apple", same shape as "Any") allows every
+  quality, and cellarr's decision engine ranks by the catalogue rank, not the list order: every lossless quality
+  (FLAC, ALAC, APE, WavPack, FLAC/ALAC 24bit, WAV) ranks above every lossy one, cutoff FLAC. So a lossless
+  release always wins over a lossy one when both exist; a lossy release is only taken when nothing lossless is
+  found (rare). Checked on a read-only copy of `cellarr.sqlite` against cellarr's source at the deployed image
+  revision (`crates/cellarr-core/src/profile.rs`, `MUSIC_QUALITY_NAMES`).
+- Opus is not in cellarr's quality catalogue: a converted `.opus` file parses as "Unknown", below the FLAC
+  cutoff. With upgrades on, cellarr would search FLAC again for every converted album and loop. That is why
+  step 7 (`cellarr-no-upgrades.sh --apply`) is mandatory BEFORE cellarr runs against the Opus library.
+  Trade-off: a lossy grab is then never upgraded to lossless later (search it by hand if needed).
+- New imports get converted: `music-opus-convert.timer` (every 30 min, files older than 30 min, stereo lossless
+  only, then a cellarr rescan) is active now on the staging mount (`inplace /mnt/music-new`) and follows the
+  dataset to `/tank/media/library/music` when `migration.active = false` (`libRoot` in `modules/apps/music/opus.nix`).
+- Writers re-enabled by step 4: cellarr, cellarr-sidecar, octo, octo-sonic, octo-yt-dlp-shim, lidarr-downloader
+  and the timers beets-import, lidarr-slskd-stale-reaper, qbit-stalled-reaper, seed-reaper, qbit-dead-pruner,
+  qbit-protected-forcestart get their `wantedBy` back with the switch. After step 8 check
+  `systemctl list-timers | grep -E 'beets|reaper|pruner|forcestart'` and `systemctl list-units 'podman-cellarr*'`,
+  and start anything the switch did not start. The smoke checks marked "off by design during music migration"
+  must turn PASS.
+- Not testable before the cutover: `cellarr-no-upgrades.sh` needs cellarr running (it is stopped during the
+  migration); run it without `--apply` first and read what it would change.
+
 ## Later, separate step: retire the old pool and mirror its disk into `tank`
 
 NOT part of the cutover. Needs the owner's explicit approval of the exact device (see CLAUDE.md safety

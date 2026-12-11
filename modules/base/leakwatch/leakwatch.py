@@ -97,16 +97,25 @@ def invocations():
 
 
 def container_scope(unit_path, base):
-    """podman-<name>.service: its conmon (in the service cgroup) names the container; the container is a libpod scope."""
+    """podman-<name>.service: its conmon (in the service cgroup) names the container; the container is a libpod
+    scope. Podman puts it in machine.slice (cgroupfs/systemd manager default), sometimes next to the service in
+    system.slice, or under a custom --cgroup-parent: try those, then search the tree."""
     for pid in rd(os.path.join(unit_path, "cgroup.procs")).split():
         args = rd("/proc/%s/cmdline" % pid).split("\0")
         if args and "conmon" in args[0] and "-c" in args:
             try:
-                p = os.path.join(base, "libpod-%s.scope" % args[args.index("-c") + 1])
+                scope = "libpod-%s.scope" % args[args.index("-c") + 1]
             except IndexError:
                 continue
-            if os.path.isdir(p):
-                return p
+            for d in (os.path.join(CGROOT, "machine.slice"), base):
+                p = os.path.join(d, scope)
+                if os.path.isdir(p):
+                    return p
+            for root, dirs, _ in os.walk(CGROOT):
+                if scope in dirs:
+                    return os.path.join(root, scope)
+                if root.count(os.sep) - CGROOT.count(os.sep) >= 3:
+                    dirs[:] = []
     return None
 
 
@@ -232,17 +241,38 @@ def analyse(pts):
     return (None, "; ".join(why)) if why else (ev, None)
 
 
-OOM_RX = re.compile(r"^(\S+\.service): .*(?:killed by the OOM killer|Failed with result 'oom-kill')")
+OOM_RX = re.compile(r"^(\S+\.service|libpod-[0-9a-f]+\.scope): .*(?:killed by the OOM killer|Failed with result 'oom-kill')")
+
+
+def scope_units():
+    """libpod-<id>.scope -> podman-<name>.service for the running containers (an OOM in a container is logged
+    for its scope, not for the service; the sampler records the service name)."""
+    base, out = os.path.join(CGROOT, "system.slice"), {}
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return out
+    for n in names:
+        if n.startswith("podman-") and n.endswith(".service"):
+            p = container_scope(os.path.join(base, n), base)
+            if p:
+                out[os.path.basename(p)] = n
+    return out
 
 
 def oom_units(since):
     out = {}
     txt = run([JOURNALCTL, "--no-pager", "-o", "cat", "--since", "@%d" % since, "-t", "systemd",
                "-g", "OOM killer|oom-kill"], 60)
+    scopes = None
     for ln in txt.splitlines():
         m = OOM_RX.match(ln)
         if m:
-            out[m.group(1)] = out.get(m.group(1), 0) + 1
+            u = m.group(1)
+            if u.endswith(".scope"):
+                scopes = scope_units() if scopes is None else scopes
+                u = scopes.get(u, u)
+            out[u] = out.get(u, 0) + 1
     return out
 
 
