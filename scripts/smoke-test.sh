@@ -2,7 +2,7 @@
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
 #   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,parity]
-#                              [--report PATH] [--no-color] [-h]
+#                              [--report PATH] [--no-color] [--scheduled] [--results PATH] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
 # exit status 1 if any FAIL, and a markdown report in /root/smoke-test-<date>.md.
@@ -16,6 +16,11 @@
 # Optional env overrides: SMOKE_DOMAIN, SMOKE_NS, SMOKE_NS_ADDR, SMOKE_WEBDAV_USER,
 # SMOKE_WEBDAV_PASS_FILE.
 #
+# --scheduled is the light mode run by homelab-smoke-scheduled.timer (modules/base/smoke-scheduled.nix):
+# no kill-switch, no third-party AirVPN lookups, SMART queries never wake a stopped disk, report in
+# /var/lib/homelab-smoke. --results PATH writes one JSON object per check (name, status, detail, section)
+# for the watcher (homelab-log-watcher --smoke), which files issues for FAIL and WARN.
+#
 # Read-only except: --vpn-killswitch (takes the VPN link down for about a minute). Normal
 # runs only send GET/PROPFIND/ping requests, plus a POST of the cellarr download-client test
 # and Immich metadata search (both read-only in effect). Requests are few on purpose: they
@@ -25,7 +30,7 @@ export LC_ALL=C
 
 # ----------------------------------------------------------------------------- config
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-REPO_DIR=$(dirname "$SCRIPT_DIR")
+REPO_DIR=${SMOKE_REPO_DIR:-$(dirname "$SCRIPT_DIR")}
 DOMAIN=${SMOKE_DOMAIN:-sandstorm.chat}                 # modules/apps/default.nix
 NS=${SMOKE_NS:-airvpn}                                 # modules/apps/music/vpn.nix
 NS_ADDR=${SMOKE_NS_ADDR:-192.168.15.1}                 # VPN-Confinement default namespaceAddress
@@ -44,7 +49,7 @@ AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite user
 CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
 NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
 
-DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1
+DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1; SCHEDULED=0; RESULTS=""
 ORIG_ARGS=("$@")  # the parse loop below shifts "$@" away; keep a copy for the nix-shell re-exec
 while (( $# )); do
   case $1 in
@@ -52,6 +57,8 @@ while (( $# )); do
     --only) ONLY=${2:-}; shift ;;
     --report) REPORT=${2:-}; shift ;;
     --no-color) COLOR=0 ;;
+    --scheduled) SCHEDULED=1 ;;
+    --results) RESULTS=${2:-}; shift ;;
     -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -60,6 +67,7 @@ done
 [[ -t 1 ]] || COLOR=0
 (( EUID == 0 )) || { echo "run as root (sudo $0)" >&2; exit 2; }
 set +x
+(( SCHEDULED && DO_KILLSWITCH )) && { echo "--scheduled never runs the kill-switch test" >&2; exit 2; }
 
 # --------------------------------------------------- tools: re-exec under nix shell if needed
 if [[ -z ${SMOKE_BOOTSTRAPPED:-} ]] && command -v nix >/dev/null 2>&1; then
@@ -335,7 +343,10 @@ sec_system() {
   local sm=""; local dev
   while read -r dev _; do
     [[ -n $dev ]] || continue
-    o=$(smartctl -H "$dev" 2>/dev/null | grep -E 'overall-health|SMART Health Status')
+    if (( SCHEDULED )); then   # -n standby: never wake a disk homelab-spindown-idle stopped
+      o=$(smartctl -n standby -H "$dev" 2>/dev/null | grep -E 'overall-health|SMART Health Status|STANDBY')
+      [[ $o == *STANDBY* ]] && continue
+    else o=$(smartctl -H "$dev" 2>/dev/null | grep -E 'overall-health|SMART Health Status'); fi
     [[ $o == *PASSED* || $o == *OK* ]] || sm+=" $dev(${o:-no data})"
   done < <(smartctl --scan 2>/dev/null)
   [[ -z $sm ]] && pass sys.smart "SMART overall health OK on all scanned devices" || warn sys.smart "problem or no data:$sm"
@@ -728,11 +739,13 @@ sec_vpn() {
   elif [[ $hip == "$nip" ]]; then fail vpn.ip "LEAK: namespace public IP equals the host public IP ($(mask_ip "$hip"))"
   else
     pass vpn.ip "namespace egress $(mask_ip "$nip") differs from host egress $(mask_ip "$hip")"
+    if (( SCHEDULED )); then skip vpn.airvpn "not run in --scheduled mode (third-party lookups)"; else
     av=$(ns_exec curl -sS --max-time 15 https://airvpn.org/api/whatismyip/ 2>/dev/null | jq -r '.airvpn // empty' 2>/dev/null)
     org=$(ns_exec curl -sS --max-time 15 https://ipinfo.io/org 2>/dev/null)
     if [[ $av == true ]]; then pass vpn.airvpn "airvpn.org confirms the namespace exit is an AirVPN server"
     elif grep -qiE 'air ?vpn' <<<"$org"; then pass vpn.airvpn "ASN/org looks like AirVPN ($org)"
     else warn vpn.airvpn "TODO: could not confirm AirVPN ownership (airvpn.org API answer '${av:-none}', org '${org:-none}')"; fi
+    fi
   fi
   # DNS
   local rc; rc=$(ns_exec cat /etc/resolv.conf 2>/dev/null | awk '/^nameserver/{print $2}' | paste -sd' ')
