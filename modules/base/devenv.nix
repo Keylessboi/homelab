@@ -155,8 +155,10 @@ in
           ${zfs} mount rpool/dev
         fi
         install -d -o ${cfg.user} -g ${cfg.user} -m 0750 /srv/dev/home
-        chown ${cfg.user}:${cfg.user} /srv/dev
-        chmod 2775 /srv/dev
+        # root-owned, group dev, setgid + sticky: dev can create projects but cannot remove
+        # files it does not own (such as CLAUDE.md below).
+        chown root:${cfg.user} /srv/dev
+        chmod 3775 /srv/dev
         # Read-only, root-owned, replaced on every start (Claude-specific, see docs/devenv.md).
         install -m 0644 -o root -g root ${claudeRules} /srv/dev/CLAUDE.md
       '';
