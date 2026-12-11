@@ -42,3 +42,7 @@ and rebuild (the quota is re-applied at each start of the dataset unit).
 
 ## Services in the dev environment
 - God Mode, a coding-agent harness, and its OpenCode server (tailnet only): `docs/godmode.md`.
+
+## Root access
+
+The `dev` user (OpenCode, God Mode) has passwordless sudo (`homelab.devenv.passwordlessSudo`, default on, owner decision 2026-12-11), so OpenCode can do server-wide work, not only dev-container work. Its own processes stay in `dev.slice`; commands it runs with sudo are not sandboxed.

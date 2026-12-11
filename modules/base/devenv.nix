@@ -102,7 +102,16 @@ in
     user = lib.mkOption {
       type = lib.types.str;
       default = "dev";
-      description = "Unprivileged account that runs dev work (no password, no SSH keys).";
+      description = "Account that runs dev work and OpenCode (no password, no SSH keys).";
+    };
+    passwordlessSudo = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Owner decision 2026-12-11: OpenCode (running as this user) gets passwordless sudo for
+        server-wide work, not only inside /srv/dev. The slice limits still cap its own processes;
+        root commands it runs through sudo are not sandboxed.
+      '';
     };
   };
 
@@ -118,6 +127,10 @@ in
       shell = pkgs.bashInteractive;
       # No password, no authorized keys: reachable only through `devrun` (sudo).
     };
+    security.sudo.extraRules = lib.mkIf cfg.passwordlessSudo [{
+      users = [ cfg.user ];
+      commands = [{ command = "ALL"; options = [ "NOPASSWD" ]; }];
+    }];
     # The owner's account can read dev files (setgid /srv/dev keeps the group).
     users.users.travis.extraGroups = [ cfg.user ];
 
