@@ -55,3 +55,6 @@
 # podman-wolf is stopped under it (deploy switch). A crash during a stream ends the stream and is seen
 # directly; a broken Wolf still shows as a failed/restarting podman-wolf.service.
 ^systemd-coredump@[^:]*: Process \d+ \(sway\) of user 1500 dumped core
+# Same teardown, seen from sway's IPC client (swaymsg/helpers in the app container): once the nested sway is
+# gone its IPC socket closes and the client logs this. Only flagged inside WolfSteam_<id> containers.
+^WolfSteam_\d+: .*\[ERROR\] \[common/ipc-client\.c:\d+\] Unable to receive IPC response
