@@ -203,6 +203,47 @@ def wolf_sessions():
         return None
 
 
+def wolf_stop_session(session_id):
+    """Ends a Wolf session (its app container stops). True on success."""
+    try:
+        c = UnixConn(CONF["wolfSocket"])
+        c.request("POST", "/api/v1/sessions/stop", json.dumps({"session_id": str(session_id)}),
+                  {"Content-Type": "application/json"})
+        ok = bool(json.loads(c.getresponse().read()).get("success"))
+        c.close()
+        return ok
+    except Exception as e:
+        print(f"stop session: {e}", file=sys.stderr)
+        return False
+
+
+_STOP_TRIED = set()
+
+
+def one_client_only(sessions, first_seen):
+    """All clients share one Steam profile: a second client's Steam exits at once (\"Steam is already
+    running\") while another client's session holds it. So the newest client wins and older clients'
+    sessions are ended. first_seen: client_id -> first time seen, kept by the caller."""
+    now = time.time()
+    ids = [str(s.get("client_id")) for s in sessions if s.get("client_id") is not None]
+    for i, cid in enumerate(ids):
+        first_seen.setdefault(cid, now + i * 1e-3)   # same poll: later in the list = newer
+    for cid in list(first_seen):
+        if cid not in ids:
+            del first_seen[cid]
+            _STOP_TRIED.discard(cid)
+    if len(set(ids)) < 2:
+        return
+    newest = max(set(ids), key=lambda c: first_seen[c])
+    for cid in set(ids) - {newest}:
+        if cid in _STOP_TRIED:
+            continue   # tried once; do not hammer Wolf (or the log) every poll
+        _STOP_TRIED.add(cid)
+        ok = wolf_stop_session(cid)
+        print(f"one client at a time: a newer client connected; ended the older session ({'ok' if ok else 'FAILED'})",
+              file=sys.stderr if not ok else sys.stdout, flush=True)
+
+
 def acf_name(appid):
     try:
         txt = open(f"{CONF['gamesRoot']}/steam/appmanifest_{appid}.acf", errors="replace").read()
@@ -301,10 +342,13 @@ def watch():
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
+    first_seen = {}
     idle_since = None
     # A crash or `systemctl restart` may have left things paused: leave first if no session.
     while not stop:
         sessions = wolf_sessions()
+        if sessions:
+            one_client_only(sessions, first_seen)
         n = len(sessions or [])
         if n > 0:
             idle_since = None

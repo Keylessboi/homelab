@@ -92,6 +92,8 @@ checks they are listening and accepted on `en*` only.
 
 **Shared Steam home.** Every paired device uses one `app_state_folder`, `shared` (`/srv/apps/wolf/shared`): one Steam login and one set of installs for all devices. `wolf-render-config` sets it at each Wolf start; the first time, it moved the folder holding a Steam login (else the oldest client's) there. A device paired later gets its own folder until Wolf next restarts.
 
+**One device at a time.** Because of the shared home, a second device's Steam exits at once ("Steam is already running") while another device's session is still open, even a disconnected one Moonlight never quit. The gaming watcher therefore ends older devices' sessions as soon as a newer device connects (`one_client_only` in `homelab-gaming.py`, logged by `homelab-gaming-watch`); if the first try from the new device fails, reconnect once.
+
 Re-pairing the same Chromebook is fine, but Wolf keeps one home per paired client: **check
 `GET /api/v1/clients` (`app_state_folder`) and `ls /srv/apps/wolf` after pairing**. If a second
 client appears you will see a second Steam home; log in once per client, or keep one device.
