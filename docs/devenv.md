@@ -27,7 +27,7 @@ if under `/srv/dev`, else `/srv/dev`. Processes run with OOMScoreAdjust=900, Nic
 class, so the kernel OOM killer picks them first.
 
 ## Limits
-`dev.slice`: MemoryHigh 5G, MemoryMax 7G, no swap, CPUWeight 20, IOWeight 20, TasksMax 4096;
+`dev.slice`: MemoryMax 7G (no MemoryHigh: throttling stalled the OpenCode server; at the cap the kernel kills the biggest process instead, and `godmode-opencode` has `OOMPolicy=continue`), no swap, CPUWeight 20, IOWeight 20, TasksMax 4096;
 dataset quota 200G. Change with `homelab.devenv.{memoryHigh,memoryMax,cpuWeight,ioWeight,quota}`
 and rebuild (the quota is re-applied at each start of the dataset unit).
 

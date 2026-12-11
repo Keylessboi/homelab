@@ -166,6 +166,9 @@ in
 
     systemd.services.godmode-opencode = {
       description = "God Mode: OpenCode background server (loopback)";
+      # A deploy must not kill running agent sessions; new unit settings (OOMPolicy) apply at the
+      # daemon-reload, an OpenCode upgrade still restarts it through godmode-setup (Requires=).
+      restartIfChanged = false;
       wantedBy = [ "multi-user.target" ];
       after = [ "godmode-setup.service" ];
       requires = [ "godmode-setup.service" ];
@@ -178,6 +181,9 @@ in
         # Agent sessions and their sandboxes are children; stop them with the server.
         KillMode = "mixed";
         TimeoutStopSec = 30;
+        # An agent's runaway job (a VM, a big build) that hits dev.slice's MemoryMax is OOM-killed by
+        # the kernel; the server itself must keep running (systemd's default would stop the whole unit).
+        OOMPolicy = "continue";
       };
     };
 

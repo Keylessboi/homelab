@@ -76,8 +76,13 @@ in
     };
     memoryHigh = lib.mkOption {
       type = lib.types.str;
-      default = "5G";
-      description = "dev.slice MemoryHigh (throttling starts here).";
+      default = "infinity";
+      description = ''
+        dev.slice MemoryHigh (throttling starts here). Off by default: throttling stalls every process in
+        the slice, including the OpenCode server, which then stops answering its clients (2026-12-11: an
+        agent's 10 GiB VM hung it for an hour). With only MemoryMax, the kernel OOM-kills the biggest
+        process in the slice instead and the rest keeps running.
+      '';
     };
     memoryMax = lib.mkOption {
       type = lib.types.str;
