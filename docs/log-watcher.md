@@ -59,6 +59,11 @@ state in the same `state.json` (`smoke`). Acknowledge with `modules/base/log-wat
 closed as `wontfix` is respected while the check keeps failing; one closed as `resolved` while it still fails is
 filed again after 24 h. `--dry-run` shows what would be filed.
 
+## Issues from other tools
+`homelab-log-watcher --file-issue --source S --key K --title T --text-file F [--no-autofix] [--severity broken]` files one
+issue (complaint + ntfy, deduplicated per source/key for the dedupe window) and `--notify TEXT [--title T]` sends only the
+push. `homelab-update-verify` uses them (source `auto-update`, no auto-fix: the owner decides about a rolled-back update).
+
 ## Auto-fix (`homelab-autofix`)
 Started by the watcher when the queue is not empty (never on a schedule). As user `travis`:
 1. Guards: one run at a time (flock), `homelab.logWatcher.autofix.maxRunsPerDay` (6) per UTC day, a

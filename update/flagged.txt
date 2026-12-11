@@ -1,0 +1,6 @@
+docker.io/library/mongo: newer track available 9.0.9, not applied (owner decides)
+ghcr.io/goauthentik/server: newer track available 2026.11.0, not applied (owner decides)
+ghcr.io/timshel/oidcwarden: newer track available v2026.11.0-2-alpine, not applied (owner decides)
+ghcr.io/winters27/octo-sonic: newer track available 2026.12.05, not applied (owner decides)
+ghcr.io/winters27/octo-yt-dlp-shim: newer track available 2026.12.05, not applied (owner decides)
+ghcr.io/winters27/octo: newer track available 2026.12.05, not applied (owner decides)

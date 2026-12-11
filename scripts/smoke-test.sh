@@ -196,6 +196,35 @@ smoke_fresh() {
   else warn timer.smoke-scheduled "last real run $(human_age $age) ago (expected within 14h; skipped while gaming)"; fi
 }
 
+# Nightly automatic updates (modules/base/updates.nix, docs/updates.md): the job must have run lately, the owner
+# must hear about major jumps that were not applied, and a rollback must not go unnoticed.
+update_checks() {
+  local U=/var/lib/homelab-updates act st lr age out n armed
+  systemctl cat homelab-updates.timer >/dev/null 2>&1 || { skip update.last-run "homelab.updates is not enabled"; return; }
+  act=$(systemctl is-active homelab-updates.timer 2>/dev/null)
+  [[ $act == active ]] || { fail update.last-run "homelab-updates.timer is ${act:-missing}"; return; }
+  lr=$(cat $U/last-run 2>/dev/null); out=${lr#* }; st=${lr%% *}
+  if [[ ! $st =~ ^[0-9]+$ ]]; then
+    armed=$(date -d "$(sd homelab-updates.timer ActiveEnterTimestamp)" +%s 2>/dev/null || echo "$now")
+    if (( now - armed < 172800 )); then pass update.last-run "armed, the first nightly update run is due in the next maintenance window"
+    else warn update.last-run "the nightly update never ran in $(human_age $((now - armed))) (journalctl -u homelab-updates)"; fi
+  elif [[ $out == failed* ]]; then warn update.last-run "the last update run FAILED $(human_age $((now - st))) ago: ${out:0:200} (journalctl -u homelab-updates)"
+  else
+    age=$(( now - $(cat $U/last-ok 2>/dev/null || echo "$st") ))
+    if (( age <= 172800 )); then pass update.last-run "last update run $(human_age $age) ago: ${out:0:80}"
+    elif [[ $(homelab-gaming-mode status 2>/dev/null) == *'"active": true'* ]]; then pass update.last-run "last update run $(human_age $age) ago (owner is gaming, runs are deferred)"
+    else warn update.last-run "no update run for $(human_age $age) (expected nightly; skipped while gaming or outside the window; journalctl -u homelab-updates)"; fi
+  fi
+  if [[ -s $REPO_DIR/update/flagged.txt ]]; then
+    n=$(wc -l < "$REPO_DIR/update/flagged.txt")
+    warn update.flagged "$n image(s) have a newer major/minor track that was NOT applied (owner decides): $(cut -d: -f1 "$REPO_DIR/update/flagged.txt" | sed 's#^[a-z.]*/##' | sort -u | paste -sd' ' | cut -c1-200)"
+  else pass update.flagged "no image has a pending major jump"; fi
+  local rb; rb=$(ls -t $U/rollback-*.txt 2>/dev/null | grep -v '\.issue$' | head -1)
+  if [[ -n $rb ]] && (( now - $(stat -c %Y "$rb") < 259200 )); then
+    warn update.rollback "an update was rolled back $(human_age $((now - $(stat -c %Y "$rb")))) ago (report: $rb); updates are paused for 3 days"
+  else pass update.rollback "no automatic rollback in the last 3 days"; fi
+}
+
 # newest snapshot age of a dataset (seconds), empty if none
 snap_age() {
   local t; t=$(zfs list -H -p -t snapshot -d 1 -o creation -s creation "$1" 2>/dev/null | tail -1)
@@ -228,7 +257,10 @@ sec_system() {
   else skip boot.migration "migration units not declared (homelab.music.migration.active = false)"; fi
 
   if [[ $(readlink -f /run/booted-system/kernel) != "$(readlink -f /run/current-system/kernel)" ]]; then
-    warn sys.reboot "kernel changed since boot: reboot pending (needs TPM unlock to work, see sys.luks)"
+    # a kernel from a verified automatic update is rebooted into inside the next maintenance window (homelab-update-verify reboot)
+    if [[ $(cut -d' ' -f1 /var/lib/homelab-updates/last-result 2>/dev/null) == ok ]] && (( now - $(stat -c %Y /run/current-system 2>/dev/null || echo 0) < 129600 )); then
+      warn sys.reboot "kernel changed since boot: off by design, the automatic reboot happens in the maintenance window (docs/updates.md)"
+    else warn sys.reboot "kernel changed since boot: reboot pending (needs TPM unlock to work, see sys.luks; automatic reboot skipped or off: docs/updates.md)"; fi
   else pass sys.reboot "running kernel matches current system ($(nixos-version 2>/dev/null | cut -d' ' -f1))"; fi
 
   # sops-nix
@@ -831,6 +863,7 @@ sec_timers() {
   fi
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
   smoke_fresh
+  update_checks
 
   # leak watch (modules/base/leakwatch.nix, docs/leakwatch.md)
   if systemctl cat homelab-leakwatch.timer >/dev/null 2>&1; then

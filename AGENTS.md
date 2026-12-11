@@ -54,7 +54,8 @@ nixos-rebuild switch --rollback        # if a switch breaks something
 `secrets/secrets.yaml` must be present and tank unlocked. Never declare a `sops.secrets` key that is
 not in `secrets.yaml` (activation fails for everything). Test with `nixos-rebuild test` first for
 risky changes (network, firewall, boot, ZFS). A kernel change needs a reboot that unlocks by TPM2:
-check `systemd-cryptenroll /dev/disk/by-partlabel/disk-nvme-luks` shows tpm2 before rebooting.
+check `systemd-cryptenroll /dev/disk/by-partlabel/disk-nvme-luks` shows tpm2 before rebooting (`homelab-update-verify tpm`
+does the full non-destructive unseal test; the nightly update reboots by itself when it passes, `docs/updates.md`).
 
 ## 4-day health check
 1. `scripts/smoke-test.sh` (root); read `/root/smoke-test-<date>.md`. Also run it with
@@ -121,6 +122,15 @@ maintenance window, `homelab.maintenance.window` (default 01:00-05:00 server loc
 `homelab-maintenance-window` exits 0 inside it (`--quiet` for scripts). Outside it, only diagnosis that needs no
 restart. The gaming rule still wins: never while the owner is gaming. Other jobs (leak diagnosis, automatic
 updates) build on this one option; do not invent a second window.
+
+## Automatic updates
+Every night inside the maintenance window the server updates `flake.lock` and the pinned container images itself
+(`homelab-updates.timer`, `scripts/update-images.py`): commit with trailer `Homelab-Update: true`, CI, GitOps deploy
+held to the window (`homelab-update-gate`), smoke test after (`homelab-update-verify`), automatic rollback + `git revert`
+(trailer `Homelab-Update-Reverted:`) + issue on a regression, reboot for a new kernel only when the TPM2 unlock is proven
+(`homelab-update-verify tpm`) and never while gaming. Majors are never applied automatically: they are listed in
+`update/flagged.txt` (smoke WARN `update.flagged`, owner decides). Do not push your own changes in the middle of an
+update window run, and never remove the trailers from commits. Details, commands, the TPM finding: `docs/updates.md`.
 
 ## Installing a game the owner asks for
 Game streaming is documented in `docs/gaming.md` (Wolf + Steam, LAN only, gaming only). When the owner gives you

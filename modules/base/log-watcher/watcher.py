@@ -620,12 +620,71 @@ def smoke_run(state, path, confirm_path, dry):
     return 0
 
 
+def save_state(state):
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.rename(tmp, STATE_FILE)
+
+
+def notify_text(title, body):
+    if not NTFY_CONF or not os.path.exists(NTFY_CONF):
+        return
+    r = run([CURL, "-s", "--max-time", "15", "-K", NTFY_CONF, "-o", "/dev/null", "-H",
+             "Title: " + title.encode("ascii", "replace").decode(), "-H", "Tags: warning",
+             "--data-binary", redact(body).encode("ascii", "replace").decode()])
+    if r.returncode != 0:
+        log("ntfy push failed (curl exit %d)" % r.returncode)
+
+
+def file_issue_mode(state, a, dry):
+    """One issue from another tool (homelab-update-verify): same complaint + ntfy path, deduplicated per key."""
+    if not (a.source and a.key and a.title and a.text_file):
+        log("--file-issue needs --source, --key, --title and --text-file")
+        return 2
+    try:
+        text = redact(open(a.text_file).read())
+    except OSError as ex:
+        log("cannot read %s: %s" % (a.text_file, ex))
+        return 2
+    fp = fingerprint(a.source, a.key)
+    st = state["issues"].get(fp)
+    now = time.time()
+    if st and now - st["filed"] < DEDUPE_S and st.get("id"):
+        st["seen"] = now
+        log("issue for %s/%s already filed (%s)" % (a.source, a.key, st["id"]))
+        return 0
+    i = {"fp": fp, "unit": "%s:%s" % (a.source, a.key), "kind": a.source, "title": a.title[:160], "count": 1, "samples": [],
+         "source": a.source, "sev": a.severity, "text": ("[%s] %s\n%s" % (a.source, a.title, text))[:1900],
+         "no_autofix": a.no_autofix, "app": "other"}
+    if dry:
+        log("WOULD FILE [%s] %s\n%s" % (a.source, a.title, i["text"]))
+        return 0
+    cid = file_issue(i)
+    state["issues"][fp] = {"filed": now, "seen": now, "count": 1, "id": cid, "unit": i["unit"]}
+    log("filed %s [%s] %s" % (cid, a.source, a.title))
+    if cid:
+        notify(i, cid)
+        if enqueue(i, cid):
+            state["queued"] = True
+    return 0 if cid else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--since", help="read this journal window instead of using the cursor (e.g. -24h)")
     ap.add_argument("--smoke", metavar="RESULTS", help="file issues from a smoke-test --results file")
     ap.add_argument("--smoke-confirm", metavar="RESULTS", help="immediate re-run: a FAIL that passes there is ignored")
+    ap.add_argument("--file-issue", action="store_true",
+                    help="file one issue from another tool (needs --source --key --title --text-file): complaint + ntfy, deduplicated per key")
+    ap.add_argument("--source")
+    ap.add_argument("--key")
+    ap.add_argument("--title")
+    ap.add_argument("--text-file")
+    ap.add_argument("--severity", default="broken")
+    ap.add_argument("--no-autofix", action="store_true", help="with --file-issue: the owner decides, the auto-fix agent is not started")
+    ap.add_argument("--notify", metavar="TEXT", help="ntfy push only (no issue); optional --title")
     a = ap.parse_args()
     dry = a.dry_run
     t0 = time.time()
@@ -636,6 +695,16 @@ def main():
     except (OSError, ValueError):
         state = {}
     state.setdefault("issues", {})
+    if a.notify:
+        notify_text(a.title or "homelab", a.notify)
+        return 0
+    if a.file_issue:
+        rc = file_issue_mode(state, a, dry)
+        if not dry:
+            save_state(state)
+            if QUEUE_DIR and os.path.isdir(QUEUE_DIR) and any(x.endswith(".json") for x in os.listdir(QUEUE_DIR)):
+                run([SYSTEMCTL, "start", "--no-block", AUTOFIX_UNIT])
+        return rc
     if a.smoke:
         rc = smoke_run(state, a.smoke, a.smoke_confirm, dry)
         if not dry:

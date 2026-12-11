@@ -8,7 +8,10 @@
 #    instead of being overwritten;
 #  - a commit whose CI failed is not deployed; one whose CI is still running is retried
 #    on the next run;
-#  - a failed switch rolls back to the previous generation.
+#  - a failed switch rolls back to the previous generation;
+#  - commits of the nightly automatic update (trailer "Homelab-Update: true", modules/base/updates.nix) are held back
+#    until the maintenance window and while the owner is gaming (homelab-update-gate); a deploy that contains one is
+#    verified by the smoke test and rolled back automatically on a regression (homelab-update-verify).
 # Run now: `sudo systemctl start homelab-gitops`; log: `journalctl -u homelab-gitops`.
 { config, lib, pkgs, ... }:
 let
@@ -16,6 +19,8 @@ let
   repoDir = "/etc/nixos/homelab";
   stateDir = "/var/lib/homelab-gitops";
 
+  gate = config.homelab.updates.gate;
+  verify = config.homelab.updates.verify;
   deploy = pkgs.writeShellScript "homelab-gitops" ''
     set -euo pipefail
     cd ${repoDir}
@@ -27,7 +32,8 @@ let
 
     git fetch --quiet origin ${cfg.branch}
     head=$(git rev-parse HEAD)
-    remote=$(git rev-parse origin/${cfg.branch})
+    remote_tip=$(git rev-parse origin/${cfg.branch})
+    remote=$remote_tip
     deployed=$(cat ${stateDir}/deployed 2>/dev/null || true)
 
     if [ -n "$(git status --porcelain)" ]; then
@@ -35,12 +41,23 @@ let
       git status --short >&2
       exit 1
     fi
-    if ! git merge-base --is-ancestor HEAD "$remote"; then
+    if ! git merge-base --is-ancestor HEAD "$remote_tip"; then
       echo "local commits not on origin/${cfg.branch}; push them (or reset) before deploys can resume" >&2
-      git log --oneline "$remote"..HEAD >&2
+      git log --oneline "$remote_tip"..HEAD >&2
       exit 1
     fi
-    if [ "$head" = "$remote" ] && [ "$deployed" = "$remote" ]; then
+    if [ "$head" = "$remote_tip" ] && [ "$deployed" = "$remote_tip" ]; then
+      exit 0
+    fi
+
+    # Update commits wait for the maintenance window (and for the owner to stop gaming): deploy only up to the one
+    # before them. Everything else deploys at once.
+    base=$deployed
+    { [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; } || base=$head
+    remote=$(${gate}/bin/homelab-update-gate target "$base" "$remote_tip") || {
+      echo "homelab-update-gate failed; not deploying (fix it or push a fix to the gate)" >&2; exit 1; }
+    if [ "$remote" != "$remote_tip" ] && [ "$remote" = "$deployed" ]; then
+      echo "update commit(s) in ''${base:0:10}..''${remote_tip:0:10} wait for the maintenance window; nothing else to deploy"
       exit 0
     fi
 
@@ -65,15 +82,33 @@ let
 
     git merge --quiet --ff-only "$remote"
     echo "deploying $(git log -1 --format='%h %s' "$remote")"
+    # A deploy that contains an automatic update is verified (and rolled back on a regression).
+    upd=$(${gate}/bin/homelab-update-gate list "$base" "$remote" | head -1)
     cd ${stateDir}   # nixos-rebuild build leaves ./result here, not in the clone
-    nixos-rebuild build --flake path:${repoDir}#${config.networking.hostName}
+    if ! nixos-rebuild build --flake path:${repoDir}#${config.networking.hostName}; then
+      echo "build failed for $remote" >&2
+      echo "$remote" > ${stateDir}/failed
+      [ -n "$upd" ] && ${verify}/bin/homelab-update-verify failed --from "$base" --to "$remote" --reason "the build failed" || true
+      exit 1
+    fi
+    [ -n "$upd" ] && { ${verify}/bin/homelab-update-verify pre --from "$base" || echo "update-verify pre failed (no baseline)" >&2; }
     if nixos-rebuild switch --flake path:${repoDir}#${config.networking.hostName}; then
       echo "$remote" > ${stateDir}/deployed
       echo "deployed $remote"
+      if [ -n "$upd" ]; then
+        rc=0; ${verify}/bin/homelab-update-verify post --from "$base" --to "$remote" || rc=$?
+        if [ "$rc" = 10 ]; then
+          # rolled back (system and git): the previous commit stays the deployed one
+          echo "$base" > ${stateDir}/deployed
+          echo "the update in $remote caused a regression and was rolled back (issue filed)" >&2
+          exit 0
+        fi
+      fi
     else
       echo "switch failed for $remote; rolling back to the previous generation" >&2
       nixos-rebuild switch --rollback --no-reexec || true
       echo "$remote" > ${stateDir}/failed
+      [ -n "$upd" ] && ${verify}/bin/homelab-update-verify failed --from "$base" --to "$remote" --reason "the switch failed" || true
       exit 1
     fi
   '';

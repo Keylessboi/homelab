@@ -42,6 +42,15 @@ new louder complaint, auto-resolved when the check passes (or no longer exists).
 `modules/base/log-watcher/smoke-ignore.txt` (reason in a comment). `timer.smoke-scheduled` checks that the
 timer exists and a real run happened in the last 14 h. Check names must stay stable: they are the dedup key.
 
+### Automatic updates (`update.*` checks, `docs/updates.md`)
+`update.last-run` (the nightly job ran in the last 2 days; a failed run or a missing run is a WARN; skipped while gaming),
+`update.flagged` (WARN listing images whose newer major/minor track was NOT applied: owner decides) and `update.rollback`
+(an update was rolled back in the last 3 days). All three are `report-only` in `smoke-ignore.txt`. The same smoke test is
+what `homelab-update-verify` runs before and after a deploy that contains an update commit; a check that goes PASS to
+FAIL there triggers the automatic rollback, so check names and the PASS/FAIL semantics are load-bearing.
+Test the decision logic without touching production: `homelab-update-verify post --dry-run --from A --to B
+--pre-results P.jsonl --post-results Q.jsonl --pre-snapshot P.json --post-snapshot Q.json` with synthetic files.
+
 ### Migration parity (`--only parity`, `scripts/check-parity.sh`)
 
 Config that lived outside the databases on the old cluster (see "Migration parity" in

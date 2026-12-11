@@ -12,3 +12,7 @@ report-only: music\.errors
 report-only: qbit\.connection
 # Providers of retired apps in Authentik: removal candidates, never removed automatically.
 report-only: authentik\.stale
+
+# Automatic updates: majors that were deliberately not applied, a rollback and a failed nightly run are the owner's call
+# (what to do with a flagged image, whether to retry an update that was rolled back); no auto-fix agent for them.
+report-only: update\.(flagged|rollback|last-run)
