@@ -4,8 +4,9 @@
 #   godmode-setup      installs the pinned OpenCode release, clones or fast-forwards the harness,
 #                      links its plugin into dev's OpenCode config (oneshot, re-run at each start)
 #   godmode-opencode   `opencode serve --service` on 127.0.0.1 (the background server clients use)
-#   tailscaled-godmode a second, userspace tailscaled whose node is named after cfg.hostname
-#   godmode-serve      Tailscale Serve: https://<hostname>.<tailnet> -> the OpenCode server
+#   tailscaled-godmode optional (cfg.tailnet, off): a second, userspace tailscaled named cfg.hostname
+#   godmode-serve      optional (cfg.tailnet, off): Tailscale Serve -> the OpenCode server
+# Clients normally reach the server through OpenCode's own remote access (`opencode pair --remote`).
 {
   config,
   lib,
@@ -129,6 +130,11 @@ in
       default = 49374;
       description = "Loopback port of the OpenCode background server (also served as TCP on the tailnet node).";
     };
+    tailnet = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Also serve the OpenCode server on the tailnet as its own node (cfg.hostname).";
+    };
     hostname = lib.mkOption {
       type = lib.types.str;
       default = "godmode-dev";
@@ -136,7 +142,7 @@ in
     };
   };
 
-  config = lib.mkIf (cfg.enable && config.homelab.devenv.enable) {
+  config = lib.mkIf (cfg.enable && config.homelab.devenv.enable) (lib.mkMerge [ {
     # The npm build of OpenCode is a prebuilt glibc binary; nix-ld provides the loader it expects.
     programs.nix-ld.enable = true;
 
@@ -175,42 +181,44 @@ in
       };
     };
 
-    # A second tailscaled in userspace mode: its own node (cfg.hostname) with its own state, so the
-    # server's main node keeps its name, ACLs and routes. No TUN device, no firewall change.
-    systemd.services.tailscaled-godmode = {
-      description = "Tailscale node ${cfg.hostname} (userspace) for the God Mode OpenCode server";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      serviceConfig = {
-        ExecStart = "${pkgs.tailscale}/bin/tailscaled --tun=userspace-networking --port=0 --statedir=/var/lib/tailscale-godmode --socket=${tsSocket}";
-        StateDirectory = "tailscale-godmode";
-        StateDirectoryMode = "0700";
-        RuntimeDirectory = "tailscale-godmode";
-        Restart = "on-failure";
-      };
-    };
-
-    # Re-applied every few minutes, so serving starts by itself once the node is logged in.
-    systemd.services.godmode-serve = {
-      description = "Tailscale Serve: ${cfg.hostname} -> OpenCode on 127.0.0.1:${toString cfg.port}";
-      after = [ "tailscaled-godmode.service" ];
-      requires = [ "tailscaled-godmode.service" ];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = serve;
-      };
-    };
-    systemd.timers.godmode-serve = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "2min";
-        OnUnitActiveSec = "5min";
-      };
-    };
-
     # Agent runs are heavy: freeze the server while a game stream runs (resumes losslessly).
     # mkOptionDefault keeps gaming.nix's default list and adds to it.
     homelab.gaming.pauseServices = lib.mkOptionDefault [ "godmode-opencode" ];
-  };
+  }
+  (lib.mkIf cfg.tailnet {
+      # A second tailscaled in userspace mode: its own node (cfg.hostname) with its own state, so the
+      # server's main node keeps its name, ACLs and routes. No TUN device, no firewall change.
+      systemd.services.tailscaled-godmode = {
+        description = "Tailscale node ${cfg.hostname} (userspace) for the God Mode OpenCode server";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.tailscale}/bin/tailscaled --tun=userspace-networking --port=0 --statedir=/var/lib/tailscale-godmode --socket=${tsSocket}";
+          StateDirectory = "tailscale-godmode";
+          StateDirectoryMode = "0700";
+          RuntimeDirectory = "tailscale-godmode";
+          Restart = "on-failure";
+        };
+      };
+
+      # Re-applied every few minutes, so serving starts by itself once the node is logged in.
+      systemd.services.godmode-serve = {
+        description = "Tailscale Serve: ${cfg.hostname} -> OpenCode on 127.0.0.1:${toString cfg.port}";
+        after = [ "tailscaled-godmode.service" ];
+        requires = [ "tailscaled-godmode.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = serve;
+        };
+      };
+      systemd.timers.godmode-serve = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "2min";
+          OnUnitActiveSec = "5min";
+        };
+      };
+  })
+  ]);
 }
