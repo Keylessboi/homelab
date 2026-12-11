@@ -138,6 +138,13 @@ def enter(manual_hours=None):
                 st["weights"].append(s)
             if sh("systemctl", "freeze", s).returncode == 0:
                 st["frozen"].append(s)
+    # 2b. jobs that keep running, only at the lowest CPU/IO weight (no timer stop, no freeze)
+    for name in CONF.get("deprioritizeServices", []):
+        s = name + ".service"
+        if unit_exists(s) and unit_active(s):
+            if sh("systemctl", "set-property", "--runtime", s, "CPUWeight=1", "IOWeight=1").returncode == 0:
+                st["weights"].append(s)
+                st.setdefault("deprioritized", []).append(s)
     # 3. containers
     for c in CONF["pauseContainers"]:
         r = sh("podman", "inspect", "--format", "{{.State.Status}}", c)
@@ -269,6 +276,7 @@ def write_status(sessions):
         "paused": {
             "timers": st.get("timers", []),
             "frozen": st.get("frozen", []),
+            "deprioritized": st.get("deprioritized", []),
             "containers": st.get("containers", []),
         } if st.get("active") else None,
         "gpu": gpu(),

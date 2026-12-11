@@ -9,7 +9,7 @@ plugin plus a `gm` command line. It runs here in the dev environment (`docs/deve
 | Unit | What it does |
 | --- | --- |
 | `godmode-setup` | Installs the pinned OpenCode release (`opencodeVersion`) into `/srv/dev/home/.local`, clones the harness to `/srv/dev/godmode` or fast-forwards a clean clone, links the plugin into dev's OpenCode config. Re-runs whenever the server starts. |
-| `godmode-opencode` | The OpenCode background server, `127.0.0.1:49374` only. Frozen during game streams (`homelab.gaming.pauseServices`). |
+| `godmode-opencode` | The OpenCode background server, `127.0.0.1:49374` only. Keeps running during game streams at the lowest CPU/IO weight (`homelab.gaming.deprioritizeServices`). |
 | `tailscaled-godmode`, `godmode-serve` | Only with `homelab.godmode.tailnet = true` (off): a second, userspace `tailscaled` node, `godmode-dev`, serving the OpenCode server on the tailnet. The server's own Tailscale node (SSH) is separate and always on. |
 
 The harness's sandbox needs bubblewrap and pasta; both are on the units' PATH. OpenCode comes from

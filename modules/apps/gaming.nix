@@ -104,6 +104,7 @@ let
     arcGamingBytes = cfg.arcGamingGiB * 1024 * 1024 * 1024;
     leaveGraceSeconds = 90;
     pauseServices = cfg.pauseServices;
+    deprioritizeServices = cfg.deprioritizeServices;
     pauseContainers = cfg.pauseContainers;
     qbitUrl = "http://${config.vpnNamespaces.airvpn.namespaceAddress}:8080";
     # QBIT_USER/QBIT_PASS from the same sops template the reapers use (root-only, never printed)
@@ -170,6 +171,15 @@ in
         set to the minimum, then everything resumes. Units that do not exist are skipped. Never
         list Vaultwarden, Authentik, immich-server, Notesnook, Navidrome, Postgres or the music
         migration copy (music-migration-rsync).
+      '';
+    };
+    deprioritizeServices = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Services (names without .service) that keep running during a stream but get the lowest CPU/IO
+        weight (CPUWeight=1, IOWeight=1), restored afterwards. For interactive work that must stay
+        reachable (the OpenCode server); use pauseServices for batch jobs.
       '';
     };
     pauseContainers = lib.mkOption {

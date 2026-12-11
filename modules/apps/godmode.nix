@@ -181,9 +181,9 @@ in
       };
     };
 
-    # Agent runs are heavy: freeze the server while a game stream runs (resumes losslessly).
-    # mkOptionDefault keeps gaming.nix's default list and adds to it.
-    homelab.gaming.pauseServices = lib.mkOptionDefault [ "godmode-opencode" ];
+    # While a game stream runs the server stays reachable but gets the lowest CPU/IO weight, so agent
+    # runs yield to the game instead of being frozen (owner decision 2026-12-11).
+    homelab.gaming.deprioritizeServices = [ "godmode-opencode" ];
   }
   (lib.mkIf cfg.tailnet {
       # A second tailscaled in userspace mode: its own node (cfg.hostname) with its own state, so the
