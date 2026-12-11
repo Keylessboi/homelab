@@ -16,6 +16,10 @@ let
     (builtins.readFile ./dashboard/server.py);
   scanner = pkgs.writers.writePython3Bin "homelab-storage-scan" { doCheck = false; }
     (builtins.readFile ./dashboard/storage_scan.py);
+  collector = pkgs.writers.writePython3Bin "homelab-dashboard-status" { doCheck = false; }
+    (builtins.readFile ./dashboard/status_collect.py);
+  statusOut = "/var/lib/homelab-dashboard-status/status.json";
+  mw = config.homelab.maintenance.window;
   cli = pkgs.writers.writePython3Bin "homelab-complaints" { doCheck = false; }
     (builtins.readFile ./dashboard/complaints.py);
 in
@@ -70,6 +74,7 @@ in
         DASH_STATE = "/var/lib/homelab-dashboard";
         DASH_TRIALS_HTML = "${./dashboard/trials.html}";
         DASH_TRIALS = "/var/lib/homelab-dashboard-trials";
+        DASH_STATUS = statusOut;
         DASH_ZFS = "${config.boot.zfs.package}/bin/zfs";
         DASH_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
         DASH_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
@@ -161,6 +166,69 @@ in
         OnCalendar = "*-*-* 04:00:00";
         RandomizedDelaySec = "45min";
         Persistent = true;
+      };
+    };
+
+    # Status collector: the dashboard itself is sandboxed (no root, no ZFS datasets, no podman), so a
+    # root oneshot gathers metadata (zfs/zpool/systemctl/cscli, stat of a few files) every 2 minutes
+    # into a world-readable JSON. It never walks the media or download trees (docs/dashboard.md).
+    systemd.services.homelab-dashboard-status = {
+      description = "Status snapshot for the dashboard (metadata only, idle priority)";
+      environment = {
+        STATUS_OUT = statusOut;
+        STATUS_ZFS = "${config.boot.zfs.package}/bin/zfs";
+        STATUS_ZPOOL = "${config.boot.zfs.package}/bin/zpool";
+        STATUS_SYSTEMCTL = "${config.systemd.package}/bin/systemctl";
+        STATUS_OPENSSL = "${pkgs.openssl.bin}/bin/openssl";
+        STATUS_CSCLI = lib.optionalString (config.services.crowdsec.enable or false) "${config.services.crowdsec.package}/bin/cscli";
+        STATUS_GAMING_MODE = "/run/current-system/sw/bin/homelab-gaming-mode";
+        STATUS_MAINT = "/run/current-system/sw/bin/homelab-maintenance-window";
+        STATUS_WINDOW = "${mw.start}-${mw.end}";
+        STATUS_CADDY_CERTS = "${config.services.caddy.dataDir}/.local/share/caddy/certificates";
+        STATUS_DUMPS = "/tank/backups/postgres";
+        STATUS_REPLICAS = "tank/replicas";
+        STATUS_SNAP_POOL = "rpool";
+        STATUS_VPN_UNIT = "airvpn-tunnel.service";
+        STATUS_BOUNCER_UNIT = "crowdsec-firewall-bouncer.service";
+        STATUS_MIG_STATE = "/var/lib/music-migration";
+        STATUS_OPUS_STATE = "/var/lib/music-opus";
+        STATUS_JOBS_DIR = config.homelab.agent.jobs.dir;
+        STATUS_JOBS_STATE = "/var/lib/homelab-agent-jobs";
+        STATUS_DECISIONS = "/var/lib/homelab-agent-decisions";
+        STATUS_BEETS_INBOX = "/tank/media/downloads/beets-inbox";
+        STATUS_SCAN_FILE = "/var/lib/homelab-storage-scan/storage.json";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${collector}/bin/homelab-dashboard-status";
+        StateDirectory = "homelab-dashboard-status";
+        StateDirectoryMode = "0755";
+        TimeoutStartSec = "90s";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        CPUQuota = "20%";
+        MemoryMax = "128M";
+        ProtectSystem = "strict";
+        ReadWritePaths = [ "/var/lib/homelab-dashboard-status" ];
+        ProtectHome = "read-only";
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        SystemCallArchitectures = "native";
+      };
+    };
+    systemd.timers.homelab-dashboard-status = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "1min";
+        OnUnitActiveSec = "2min";
+        AccuracySec = "15s";
       };
     };
 

@@ -44,6 +44,7 @@ PIN_WAIT = ("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content
             "<p>Start pairing in Moonlight first (add host 192.168.1.67), then reload this page.</p>"
             "<p style='color:#777'>Checking again every 3 seconds.</p>")
 COMPLAINTS = os.path.join(STATE, "complaints.jsonl")
+STATUS_FILE = os.environ.get("DASH_STATUS", "/var/lib/homelab-dashboard-status/status.json")
 LEAK_STATE = os.environ.get("DASH_LEAK_STATE", "/var/lib/homelab-leakwatch")
 LEAK_DECISIONS = os.path.join(STATE, "leak-decisions.jsonl")
 LEAK_TOKEN = os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "upstream-token")
@@ -200,6 +201,16 @@ def cached_slow(key, ttl, fn):
             v = None
         slow[key] = (now, v)
     return v
+
+
+def read_status():
+    """Output of homelab-dashboard-status (root collector, every 2 min); None if missing or invalid."""
+    try:
+        with open(STATUS_FILE) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def zpools():
@@ -615,6 +626,17 @@ class H(BaseHTTPRequestHandler):
             d["complaints"] = load_complaints()[:100]
             d["user"] = user
             d["leaks"] = leaks()
+            st = cached_slow("status", 5, read_status)
+            if st:
+                st = dict(st)
+                st["issues_open"] = sum(1 for c in load_complaints() if c.get("status", "open") == "open")
+                try:
+                    d["status_age"] = max(0, int(time.time() - st.get("generated", 0)))
+                except (TypeError, ValueError):
+                    d["status_age"] = None
+            else:
+                d["status_age"] = None
+            d["status"] = st
             self.send(200, d)
         elif path == "/api/leaks":
             self.send(200, leaks())

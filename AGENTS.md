@@ -172,6 +172,16 @@ and add a regex with a reason to `modules/base/log-watcher/ignore.txt` for harml
 leaving it open. Notes: `sudo homelab-complaints note <id> "<text>"` (does not close), `resolve`, `wontfix`.
 Details: `docs/log-watcher.md`.
 
+## Decisions for the owner (Artifacts)
+When a job or session reaches a choice that is the owner's (anything under "Safety", spending, a trade-off
+with no safe default), do not stop with the question buried in a log. Write the decision up as a private
+claude.ai Artifact (Artifact tool; private by default, never shared or made public by you): the question,
+the options with their trade-offs, your recommendation, and what happens if nobody answers. No secrets,
+serials, public IPs or content names on the page. Then register it so it shows on the dashboard and as an
+issue: `homelab-agent-decision ask --job <job or session name> --url <artifact link> --title "<question>"`,
+put the link in your final message, and carry on with any work that does not depend on the answer. When
+the owner has answered, `homelab-agent-decision done --job <name>`. Details: `modules/base/agent-decisions.nix`.
+
 ## Anything not working must be reported (no silent failures)
 The owner is told about every problem; nothing may sit in a log or a WARN line unseen.
 - `homelab-smoke-scheduled` runs `scripts/smoke-test.sh --scheduled` every 6 h and once after each deploy (never

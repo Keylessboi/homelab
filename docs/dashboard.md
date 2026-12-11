@@ -73,3 +73,34 @@ if it is unique. See the "Complaints" section of `CLAUDE.md` for the review rout
 - During the music migration `tank/media/library/music` is a read-only bind of the old pool; the scan
   uses the clean second mount of the dataset (the real copy) when one exists.
 - Force a rescan: delete `/var/lib/homelab-storage-scan/storage.json` and start `homelab-storage-scan`.
+
+## Status collector
+
+`homelab-dashboard-status` (`modules/apps/dashboard/status_collect.py`) is a root oneshot started by a timer every
+2 minutes. The dashboard service itself is sandboxed (no root, no capabilities, no ZFS or podman access), so this
+helper gathers what the new overview needs and writes it atomically to
+`/var/lib/homelab-dashboard-status/status.json` (world-readable). `server.py` reads that file (cached a few seconds;
+missing or invalid gives `status: null`) and adds `status`, `status_age` (seconds since generation) and
+`status.issues_open` (open complaints) to `GET /api`; no existing key changes.
+
+Contents: `gaming`, `maintenance` (inside the window or not), `queues` (music library copy, Opus conversion, agent
+jobs, downloads, music import inbox, storage scan, pool scrub), `checks` (replicas, dumps, snapshots, pools, certs,
+blocking) and `timers` (the next 10 homelab timers with a light/moderate/heavy weight).
+
+Why root: `zfs`/`zpool` snapshot listings, `cscli`, the Caddy certificate directory and the dump directory are not
+readable by a DynamicUser. The unit runs at idle CPU/IO priority (Nice 19, 20% CPU, 128 MB) with a read-only
+filesystem except its own state directory, `NoNewPrivileges` and a 90 s timeout.
+
+What it never does: walk the media or download trees on the HDDs (only metadata: `zfs list/get`, `stat` of a few files,
+a non-recursive count of the music import inbox, `systemctl show/list-timers`), change anything, or read secrets (the
+qBittorrent WebUI needs a login, so downloads show the unit state only). Each probe is isolated: a failure gives that
+item `ok: null` / "unknown (probe failed)" instead of aborting the run.
+
+## Layout and themes
+The page is a calm overview: one sentence on how the server is, then performance, what is using it, queues and
+jobs, issues, backups and security, schedule and storage, with the older cards (Claude, gaming, GitOps, upstream
+drafts, report form, complaints) below. Colour appears only where something needs attention. Theme: Auto / Light /
+Dark (the whole page, menu included) and a season palette (Auto picks by month: winter Dec-Feb, spring Mar-May,
+summer Jun-Aug, autumn Sep-Nov); both are remembered per browser. Owner decisions registered with
+`homelab-agent-decision` (modules/base/agent-decisions.nix) show first under Queues and jobs with an
+"Open decision" link (claude.ai links only).

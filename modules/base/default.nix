@@ -18,6 +18,7 @@
     ./maintenance.nix
     ./agent.nix
     ./agent-jobs.nix
+    ./agent-decisions.nix
     ./log-watcher.nix
     ./smoke-scheduled.nix
     ./updates.nix
