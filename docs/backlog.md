@@ -40,3 +40,14 @@ Built after the cutover, once all apps are restored and verified.
 - **VPN-Confinement deprecation warning**: move to `vpnNamespaces.airvpn.vpn.allowedTCPPorts`
   /`allowedUDPPorts`.
 - **Rotate** the SSH private keys that were exposed during the migration session.
+
+## Dashboard users and per-user usage (owner decisions 2026-12-11, deferred)
+- Users menu on the dashboard to add users and admins, through the Authentik API (owner creates an API token
+  once in Authentik; stored in sops, declared only when present).
+- A non-admin who logs in (OIDC via Authentik) sees only their own usage and what is left of their allocation:
+  photo storage (Immich, quota claim `immich_quota`), files storage (SFTPGo quota), notes storage (Notesnook,
+  if it can be measured cheaply) and game streaming time.
+- Default allocation for a new non-admin user: 50 GB total across photos, files and notes.
+- Needs: forward auth for the dash host open to all authenticated users with admin-only routes kept admin-only
+  in the backend; a mapping from the Authentik user to each app's user; game time per user needs devices
+  assigned to users (Moonlight pairings are per device).
