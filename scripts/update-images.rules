@@ -1,0 +1,11 @@
+# Per-image overrides for scripts/update-images.py: "<regex on registry/repo> <policy>  # reason".
+#   hold         never touched (digest-only pins of images with no tag to follow, tested combinations)
+#   patch-only   newer patch releases only (same major.minor)
+#   digest-only  keep the tag, only refresh the digest
+ghcr\.io/hotio/lidarr            hold         # Lidarr plugin host, a "testing" channel build verified with cellarr
+ghcr\.io/keylessboi/cellarr      hold         # the owner's own image, pinned by digest on purpose
+docker\.io/streetwriters/        hold         # Notesnook images are digest-only pins (no release tags to follow)
+docker\.io/angrido/              hold         # digest-only pin
+docker\.io/library/mongo         patch-only   # database: a new minor means a new feature compatibility version
+docker\.io/dxflrs/garage         patch-only   # object store: layout/format changes between minors
+ghcr\.io/goauthentik/server      patch-only   # calendar versions: a new month is a migration, the owner reads the release notes
