@@ -51,3 +51,7 @@
 # podman-wolf stops or restarts (deploy, gaming watchdog), and logs this while tearing down. A really
 # broken Wolf shows up as a failed/restarting podman-wolf.service instead.
 ^WolfSteam_\d+: .*\[wlr\] \[backend/wayland/backend\.c:\d+\] Failed to dispatch remote Wayland display
+# Same teardown, as a core dump: the nested sway (uid 1500, Wolf's gamer user) aborts in wlroots when
+# podman-wolf is stopped under it (deploy switch). A crash during a stream ends the stream and is seen
+# directly; a broken Wolf still shows as a failed/restarting podman-wolf.service.
+^systemd-coredump@[^:]*: Process \d+ \(sway\) of user 1500 dumped core
