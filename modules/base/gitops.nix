@@ -72,7 +72,7 @@ let
       echo "deployed $remote"
     else
       echo "switch failed for $remote; rolling back to the previous generation" >&2
-      nixos-rebuild switch --rollback || true
+      nixos-rebuild switch --rollback --no-reexec || true
       echo "$remote" > ${stateDir}/failed
       exit 1
     fi

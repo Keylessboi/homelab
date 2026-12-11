@@ -33,6 +33,7 @@ let
          [ $((now - $(stat -c %Y /var/lib/homelab-gitops/deployed 2>/dev/null || echo $now))) -ge 300 ]; then due=1; fi
       [ $due = 1 ] || exit 0
     fi
+    sleep 60   # a switch that just started this unit is still settling
 
     rm -f $S/results.jsonl
     echo $now > $S/last-start; echo "$deployed" > $S/last-deployed
