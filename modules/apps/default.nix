@@ -18,6 +18,7 @@ in
     ./security.nix
     ./dashboard.nix
     ./gaming.nix
+    ./godmode.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix

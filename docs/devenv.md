@@ -39,3 +39,6 @@ and rebuild (the quota is re-applied at each start of the dataset unit).
 - Builds requested from `devrun` via `nix build` run in nix-daemon, outside the slice. Avoid heavy
   ones, or use `--cores 2 --max-jobs 1`.
 - Check usage: `devrun --status`, `systemd-cgtop`, `zfs list -o name,used,quota rpool/dev`.
+
+## Services in the dev environment
+- God Mode, a coding-agent harness, and its OpenCode server (tailnet only): `docs/godmode.md`.

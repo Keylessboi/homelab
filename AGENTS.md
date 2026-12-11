@@ -159,6 +159,8 @@ Details: `docs/log-watcher.md`.
 All non-homelab development (app builds, cross-compiles, agent sessions) runs via `devrun` under
 `/srv/dev` (user `dev`, `dev.slice` limits, disposable dataset `rpool/dev`), never in
 `/etc/nixos/homelab` or `/root`. Details: `docs/devenv.md`.
+The God Mode harness and its OpenCode server run there as services, reachable on the tailnet as
+node `godmode-dev`: `docs/godmode.md`.
 
 ## Git
 Commit small, with clear messages, and push to `origin master` (the owner's GitHub repo) at each
