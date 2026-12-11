@@ -46,3 +46,8 @@
 # Octo's fingerprinter (fpcalc) cannot decode a particular file (corrupt or unsupported source); the track is
 # still served. A content problem, not a service one.
 ^podman-octo\.service: .*audio_fingerprinter: fpcalc could not decode
+
+# Wolf app containers (WolfSteam_<id>): the nested sway inside loses its parent Wayland display whenever
+# podman-wolf stops or restarts (deploy, gaming watchdog), and logs this while tearing down. A really
+# broken Wolf shows up as a failed/restarting podman-wolf.service instead.
+^WolfSteam_\d+: .*\[wlr\] \[backend/wayland/backend\.c:\d+\] Failed to dispatch remote Wayland display
