@@ -67,3 +67,8 @@
 # Same teardown, seen from sway's IPC client (swaymsg/helpers in the app container): once the nested sway is
 # gone its IPC socket closes and the client logs this. Only flagged inside WolfSteam_<id> containers.
 ^WolfSteam_\d+: .*\[ERROR\] \[common/ipc-client\.c:\d+\] Unable to receive IPC response
+
+# Immich thumbnail job on a corrupt or empty uploaded file (0-byte HEIC, truncated JPEG): per-asset data
+# problem, retried by the nightly job, not fixable by config. A broken libvips would hit every asset and
+# other job types too; a dead server still shows as a failed or restarting immich-server.service.
+^immich-server\.service: .*Unable to run job handler \(AssetGenerateThumbnails\): Error: (Input file contains unsupported image format|VipsJpeg: premature end of JPEG image)
