@@ -36,6 +36,9 @@
 # boots a new one at once; nothing is lost. A worker that really hangs is replaced the same way.
 ^immich-machine-learning\.service: .*CRITICAL WORKER TIMEOUT \(pid:\d+\)
 ^immich-machine-learning\.service: .*WARNING\s+Worker \(pid:\d+\) was sent SIGABRT!
+# The aborted worker also leaves a core dump (gunicorn wrapper, uid 992 = immich). A real ML crash
+# still shows as a failed or restarting immich-machine-learning.service.
+^systemd-coredump@[^:]*: Process \d+ \(\.gunicorn-wrapp\) of user 992 dumped core
 
 # CrowdSec starts before Caddy has created a new vhost's access log; it retries by itself.
 ^crowdsec\.service: .*Error setting up tail for file /var/log/caddy/access-
