@@ -33,9 +33,20 @@ user), `ghidraMaxMem` ("2G") }.
   `rea` (`rea.install`, `rea.register`, `rea.ghidra`).
 
 ## Providers
-Working: Ghidra (headless), Rizin, GDB, apktool, static JavaScript/Electron analysis.
-Not set up (owner decision if wanted): IDA, JEB, Hopper (commercial), the JADX MCP jar, Kuna. Frida runtime
-observation is only whatever the npm optional dependency provides.
+The wrapper points REA at every free provider it knows (the `REA_*` variables in `modules/base/rea.nix`; a value
+already set in the environment wins). `rea doctor --json` shows what it found.
+- Analysis engines: Ghidra 12.2 headless (JDK 25, `GHIDRA_MAXMEM` 2G), Kuna, JADX via jadx-headless-mcp 0.8.0
+  (pinned jar, the hash REA's docs name), Rizin; radare2 and jadx on PATH as well.
+- Native and debugging: GDB, binutils objdump, `file`, UPX, Frida (frida-tools on PATH; REA's npm binding).
+- Firmware and artifacts: unblob, binwalk, yara, sigrok-cli (signal recordings).
+- Android: apktool, adb (android-tools).
+- .NET: ilspycmd. JavaScript: Wakaru 1.14.0 (prebuilt, runs through nix-ld), static JS/Electron analysis.
+- Network and web: tshark/capinfos, mitmdump, Chromium for browser captures.
+- Desktop capture: Xvfb, xprop, dconf. Resource limits: util-linux prlimit.
+- Python 3 with lief, capstone, pefile and pyelftools for ad-hoc scripts.
+
+Not set up (commercial, owner decision): IDA, JEB, Hopper (REA's Hopper installer does not support NixOS).
+Not packaged: pwndbg. Docker-backed REA features are not wired up (agents get no container control).
 
 ## Upgrade
 Change `homelab.rea.version`, push, deploy. `rea-install` installs the new release, moves `current` and removes

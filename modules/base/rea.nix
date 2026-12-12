@@ -21,6 +21,52 @@ let
   reaBin = "/run/current-system/sw/bin/rea";
   claude = "${pkgs.claude-code}/bin/claude";
 
+  # Providers REA finds through REA_* variables (rea doctor lists what it found). Pinned downloads are
+  # the exact versions and hashes REA's own docs name.
+  jadxMcpJar = pkgs.fetchurl {
+    url = "https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.8.0/jadx-headless-mcp-0.8.0-all.jar";
+    sha256 = "4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372";
+  };
+  # Wakaru (JavaScript unminifier) ships a prebuilt glibc binary; it runs through nix-ld.
+  wakaru = pkgs.runCommand "wakaru-1.14.0" {
+    src = pkgs.fetchurl {
+      url = "https://github.com/pionxzh/wakaru/releases/download/v1.14.0/wakaru-linux-x64.tar.gz";
+      sha256 = "db0e620034723195ab426e94d00d55dbd8fd0106a928ada2563f1103196d09fa";
+    };
+  } ''
+    mkdir -p $out/bin x
+    tar -xzf $src -C x
+    install -m 0755 "$(find x -type f -name wakaru | head -1)" $out/bin/wakaru
+  '';
+  py = pkgs.python3.withPackages (ps: with ps; [ lief capstone pefile pyelftools ]);
+  wireshark = pkgs.wireshark-cli;
+  tools = with pkgs; {
+    REA_ADB_PATH = "${android-tools}/bin/adb";
+    REA_APKTOOL_COMMAND = "${apktool}/bin/apktool";
+    REA_BINWALK_COMMAND = "${binwalk}/bin/binwalk";
+    REA_BROWSER_EXECUTABLE = "${chromium}/bin/chromium";
+    REA_CAPINFOS_COMMAND = "${wireshark}/bin/capinfos";
+    REA_TSHARK_COMMAND = "${wireshark}/bin/tshark";
+    REA_DCONF_COMMAND = "${dconf}/bin/dconf";
+    REA_GDB_COMMAND = "${gdb}/bin/gdb";
+    REA_ILSPY_CMD_PATH = "${ilspycmd}/bin/ilspycmd";
+    REA_JADX_MCP_JAR = "${jadxMcpJar}";
+    REA_KUNA_COMMAND = "${kuna}/bin/kuna";
+    REA_MITMDUMP_COMMAND = "${mitmproxy}/bin/mitmdump";
+    REA_OBJDUMP_COMMAND = "${binutils}/bin/objdump";
+    REA_RIZIN_COMMAND = "${rizin}/bin/rizin";
+    REA_SIGROK_COMMAND = "${sigrok-cli}/bin/sigrok-cli";
+    REA_UNBLOB_COMMAND = "${unblob}/bin/unblob";
+    REA_WAKARU_COMMAND = "${wakaru}/bin/wakaru";
+    REA_XPROP_COMMAND = "${xprop}/bin/xprop";
+    REA_YARA_COMMAND = "${yara}/bin/yara";
+    REA_EVM_PRLIMIT_COMMAND = "${util-linux}/bin/prlimit";
+    REA_FIRMWARE_PRLIMIT_COMMAND = "${util-linux}/bin/prlimit";
+    REA_JAVASCRIPT_PRLIMIT_COMMAND = "${util-linux}/bin/prlimit";
+    REA_SIGROK_PRLIMIT_COMMAND = "${util-linux}/bin/prlimit";
+    REA_TSHARK_PRLIMIT_COMMAND = "${util-linux}/bin/prlimit";
+  };
+
   rea = pkgs.writeShellApplication {
     name = "rea";
     runtimeInputs = with pkgs; [
@@ -28,15 +74,26 @@ let
       procps
       jdk25
       rizin
+      radare2
       gdb
       apktool
+      jadx
+      binutils
+      file
+      upx
+      xvfb
+      frida-tools
+      py
       coreutils
+      util-linux
     ];
     text = ''
       export GHIDRA_INSTALL_DIR=${pkgs.ghidra}/lib/ghidra
       export JAVA_HOME=${pkgs.jdk25}
       : "''${GHIDRA_MAXMEM:=${cfg.ghidraMaxMem}}"
       export GHIDRA_MAXMEM
+      # Tool paths; a value already set in the environment wins.
+      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (k: v: '': "''${${k}:=${v}}"; export ${k}'') tools)}
       script=${root}/current/${pkgDir}/scripts/rea.mjs
       if [ ! -f "$script" ]; then
         echo "rea: not installed yet (systemctl status rea-install)" >&2
@@ -185,6 +242,8 @@ in
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ rea ];
+    # Prebuilt glibc binaries (Wakaru, Frida's npm binding) need the loader nix-ld provides.
+    programs.nix-ld.enable = true;
 
     systemd.services.rea-install = {
       description = "Install REA (rea-agents ${cfg.version})";
