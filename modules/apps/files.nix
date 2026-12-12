@@ -54,7 +54,20 @@ in
     "/tank/apps/files".d = { user = "sftpgo"; group = "sftpgo"; mode = "0750"; };
     "/tank/apps/files/data".d = { user = "sftpgo"; group = "sftpgo"; mode = "0750"; };
   };
-  systemd.services.sftpgo.unitConfig.RequiresMountsFor = [ "/tank/apps/files" ];
+  systemd.services.sftpgo = {
+    unitConfig.RequiresMountsFor = [ "/tank/apps/files" ];
+    # SFTPGo fetches Authentik's OIDC discovery at startup and exits if it fails. At boot Authentik
+    # (container start + migrations) is not ready yet and Caddy answers 502, so it must retry
+    # (2026-12-12: failed at boot and stayed down). Retry every 20 s for up to ~10 min.
+    wants = [ "podman-authentik-server.service" "caddy.service" ];
+    after = [ "podman-authentik-server.service" "caddy.service" ];
+    startLimitIntervalSec = 900;
+    startLimitBurst = 30;
+    serviceConfig = {
+      Restart = "on-failure";
+      RestartSec = 20;
+    };
+  };
 
   # One hostname: WebDAV lives under /dav, everything else is the web client/admin.
   services.caddy.virtualHosts."files.${domain}".extraConfig = ''
