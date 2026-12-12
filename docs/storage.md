@@ -11,6 +11,14 @@ valuable on it is replicated to tank every hour.
   (about 870 GB) LUKS2 containing ZFS pool `rpool` (single device).
 - `tank`: two-disk mirror, natively encrypted, bulk data.
 
+### Spinning disks must be started before the imports
+A stopped SAS disk does not start by itself: it answers "not ready, initializing command required" and a pool on it
+fails to import ("devices unavailable"). `homelab-disks-ready` (zfs.nix) sends START UNIT to every stopped SCSI disk
+before `zfs-import-tank` and the migration import (no write, about 20 s per disk). `homelab-spindown-idle` (resources.nix)
+runs after every import and never stops a disk with a ZFS label or an unreadable partition, only spare disks with
+another filesystem. The smoke check `disk.ready` FAILs (complaint + ntfy) for any stopped disk that holds pool data.
+2026-12-12 the spindown job stopped the old pool's disk in the middle of its boot import; this is the fix.
+
 ## What lives where
 
 | App / data | Location | Why |

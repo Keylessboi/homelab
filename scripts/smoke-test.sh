@@ -76,6 +76,7 @@ if [[ -z ${SMOKE_BOOTSTRAPPED:-} ]] && command -v nix >/dev/null 2>&1; then
   command -v zstd    >/dev/null 2>&1 || missing+=(nixpkgs#zstd)
   command -v openssl >/dev/null 2>&1 || missing+=(nixpkgs#openssl)
   command -v wg      >/dev/null 2>&1 || missing+=(nixpkgs#wireguard-tools)
+  command -v sg_turs >/dev/null 2>&1 || missing+=(nixpkgs#sg3_utils)
   if (( ${#missing[@]} )); then
     echo "missing tools, re-running under: nix shell ${missing[*]}"
     SMOKE_BOOTSTRAPPED=1 exec nix shell "${missing[@]}" --command bash "$0" "${ORIG_ARGS[@]}"
@@ -233,6 +234,26 @@ snap_age() {
 }
 
 # ============================================================================ SYSTEM
+# Every SCSI/SAS disk that holds pool data (pool member or ZFS label) must answer TEST UNIT READY.
+# A stopped one does not start by itself and makes its pool's import fail (2026-12-12). Only the
+# disks homelab-spindown-idle stopped on purpose (no ZFS label) may be stopped.
+disks_ready() {
+  have sg_turs || { warn disk.ready "sg_turs (sg3_utils) not available, readiness not checked"; return; }
+  local sys name members stopped bad=() idle=() n=0
+  members=$(zpool status -P 2>/dev/null | grep -oE '/dev/[^[:space:]]+' | while read -r p; do
+    lsblk -s -n -l -o NAME,TYPE "$(readlink -f "$p")" 2>/dev/null | awk '$2=="disk"{print $1}'; done | sort -u)
+  stopped=$(cat /run/homelab-spindown/stopped 2>/dev/null)
+  for sys in /sys/block/sd*; do
+    [[ -e $sys/device/inquiry ]] || continue
+    name=${sys##*/}; n=$((n + 1))
+    sg_turs "/dev/$name" >/dev/null 2>&1 && continue
+    if grep -qx "$name" <<<"$members" || lsblk -n -l -o FSTYPE "/dev/$name" 2>/dev/null | grep -qx zfs_member \
+       || ! grep -qx "$name" <<<"$stopped"; then bad+=("$name"); else idle+=("$name"); fi
+  done
+  if (( ${#bad[@]} )); then
+    fail disk.ready "${#bad[@]} of $n SCSI disks NOT READY (stopped) that hold pool data or were not stopped on purpose: ${bad[*]}; start: sg_start --start /dev/<disk> (homelab-disks-ready.service)"
+  else pass disk.ready "$n SCSI disks ready${idle:+, ${#idle[@]} stopped on purpose by homelab-spindown-idle (no ZFS label): ${idle[*]}}"; fi
+}
 sec_system() {
   hdr "System (modules/base)"
   local st; st=$(systemctl is-system-running 2>/dev/null)
@@ -273,6 +294,7 @@ sec_system() {
 
   # ---- ZFS
   have zpool || { fail zfs.tools "zpool not found"; return; }
+  disks_ready
   local p h
   for p in rpool tank; do
     h=$(zpool list -H -o health "$p" 2>/dev/null)

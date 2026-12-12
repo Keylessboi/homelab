@@ -19,6 +19,57 @@ in
   # Data pool, natively encrypted (keyformat hex). Imported in stage 2.
   boot.zfs.extraPools = [ "tank" ];
 
+  # Every SCSI/SAS disk must be spinning before any pool imports. A SAS disk that was stopped
+  # (homelab-spindown-idle, a warm reboot that kept it stopped) does not start by itself: it answers
+  # "not ready, initializing command required" and the import fails with "devices unavailable"
+  # (2026-12-12, the old pool). START UNIT only spins the disk up; it writes nothing. Afterwards
+  # udev re-reads the disk so its labels (zfs_member) are known to the spindown job.
+  systemd.services.homelab-disks-ready = {
+    description = "Spin up stopped SCSI/SAS disks before the pools import";
+    unitConfig.DefaultDependencies = false;
+    after = [ "systemd-udev-settle.service" "systemd-udevd.service" ];
+    before = [ "zfs-import-tank.service" "zfs-import.target" "music-migration-mounts.service" "shutdown.target" ];
+    conflicts = [ "shutdown.target" ];
+    wantedBy = [ "zfs-import.target" "zfs-import-tank.service" ];
+    path = with pkgs; [ sg3_utils coreutils systemd ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "5min";
+    };
+    script = ''
+      export PATH=${lib.makeBinPath (with pkgs; [ sg3_utils coreutils systemd ])}
+      started=()
+      for sys in /sys/block/sd*; do
+        [ -e "$sys/device/inquiry" ] || continue
+        name=''${sys##*/}
+        sg_turs "/dev/$name" >/dev/null 2>&1 && continue
+        echo "$name not ready: START UNIT"
+        sg_start --start "/dev/$name" || echo "$name: START UNIT failed" >&2
+        started+=("$name")
+      done
+      failed=0
+      for name in "''${started[@]}"; do
+        ok=0
+        for _ in $(seq 1 60); do
+          if sg_turs "/dev/$name" >/dev/null 2>&1; then ok=1; break; fi
+          sleep 2
+        done
+        if [ "$ok" = 1 ]; then
+          echo "$name ready"
+          udevadm trigger --action=change "/dev/$name"
+        else
+          echo "$name still not ready after 120 s" >&2
+          failed=$((failed + 1))
+        fi
+      done
+      udevadm settle --timeout=30 || true
+      echo "HOMELAB_RESULT failed=$failed started=''${#started[@]}"
+      # A failure here does not block the imports (Wants, not Requires) but shows as a failed unit.
+      [ "$failed" -eq 0 ]
+    '';
+  };
+
   # Load tank's key between import and mount. The key is /etc/zfs/keys/tank.key, a local
   # root-only file (0400) restored by the owner from the offline copy. It is deliberately
   # not from the secrets file (sops-nix): the pool must unlock without it.

@@ -24,6 +24,19 @@ let
           lsblk -s -n -l -o NAME,TYPE "$d" 2>/dev/null | awk '$2=="disk"{print $1}'; done | sort -u)
       lsblk -d -n -o NAME,TYPE,ROTA,TRAN | awk '$2=="disk" && $3==1 {print $1, $4}' | while read -r name tran; do
         if echo "$members" | grep -qx "$name"; then echo "keep $name: zpool member"; continue; fi
+        # Any ZFS label on the disk or a partition (a pool not imported YET, e.g. the old pool that
+        # music-migration-mounts imports at boot, or a disk waiting to be attached) is never
+        # stopped: 2026-12-12 this job stopped the old pool's disks in the middle of its import.
+        # Reads the udev database only (no I/O to the disk).
+        if lsblk -n -l -o FSTYPE "/dev/$name" 2>/dev/null | grep -qx zfs_member; then
+          echo "keep $name: carries a ZFS label (pool not imported yet)"; continue
+        fi
+        # A partition with no known filesystem (udev could not read it, e.g. the disk was stopped
+        # when it was probed) is unknown, and unknown is kept.
+        if lsblk -n -l -o TYPE,FSTYPE,SIZE -b "/dev/$name" 2>/dev/null |
+           awk '$1=="part" && NF==2 && $2 > 1073741824 {f=1} END{exit !f}'; then
+          echo "keep $name: a partition with an unreadable/unknown filesystem"; continue
+        fi
         if echo "$swaps" | grep -qx "$name"; then echo "keep $name: swap"; continue; fi
         # any mountpoint on the disk or its descendants (partitions, dm, md)
         if [ -n "$(lsblk -n -o MOUNTPOINTS "/dev/$name" | tr -d '[:space:]')" ]; then echo "keep $name: mounted"; continue; fi
@@ -93,13 +106,16 @@ in
   # service). Takes effect at the next reboot; `modprobe mt7921e btusb` to bring them back.
   boot.blacklistedKernelModules = [ "mt7921e" "btusb" ];
 
-  # Idle spinning disks (currently one unmounted SAS drive, ~5-7 W estimated): stop them once
-  # at boot. They spin up on their own at first access. Selection logic: see `spindown` above;
-  # check with `sudo homelab-spindown-idle --dry-run`.
+  # Idle spinning disks without any ZFS label: stop them once at boot. A stopped SAS disk does NOT
+  # spin up on its own (it answers "not ready, initializing command required" until it gets a
+  # START UNIT); homelab-disks-ready in zfs.nix starts every stopped disk before the pools import.
+  # Selection logic: see `spindown` above; check with `sudo homelab-spindown-idle --dry-run`.
   environment.systemPackages = [ homelabEpp spindown ];
   systemd.services.homelab-spindown-idle = {
     description = "Spin down idle disks that are not in any pool";
-    after = [ "zfs-import.target" "zfs-mount.service" "zfs-l2arc-tank.service" "local-fs.target" ];
+    # After every pool import, including the migration's old pool.
+    after = [ "zfs-import.target" "zfs-mount.service" "zfs-l2arc-tank.service" "local-fs.target"
+              "music-migration-mounts.service" ];
     wantedBy = [ "multi-user.target" ];
     restartIfChanged = false;
     serviceConfig = {
