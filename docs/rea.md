@@ -46,7 +46,8 @@ already set in the environment wins). `rea doctor --json` shows what it found.
 - Python 3 with lief, capstone, pefile and pyelftools for ad-hoc scripts.
 
 Not set up (commercial, owner decision): IDA, JEB, Hopper (REA's Hopper installer does not support NixOS).
-Not packaged: pwndbg. Docker-backed REA features are not wired up (agents get no container control).
+Not packaged: pwndbg. Docker-backed features (sandboxed build computers, environments) run on podman:
+rootless for travis and dev, the system podman for root (owner-approved 2026-12-12).
 
 ## Upgrade
 Change `homelab.rea.version`, push, deploy. `rea-install` installs the new release, moves `current` and removes

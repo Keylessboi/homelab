@@ -41,7 +41,23 @@ let
       if [ "$(${zpool} get -H -o value guid tank 2>/dev/null)" = "${oldGuid}" ]; then
         echo "old pool is imported as tank" >&2; exit 1
       fi
-      ${zpool} import -f -N -o readonly=on -R ${oldAltroot} ${oldGuid} ${oldName}
+      # The old pool's SAS drives can come up stopped ("not ready, initializing command required"):
+      # 2026-12-12 the boot import failed with "one or more devices is currently unavailable".
+      # START UNIT is a plain spin-up (no write); then retry the import for up to 3 minutes.
+      for d in /dev/disk/by-id/wwn-*; do
+        case "$d" in *-part*) continue ;; esac
+        if ! ${pkgs.sg3_utils}/bin/sg_turs "$d" >/dev/null 2>&1; then
+          log "spinning up a stopped disk ($(basename "$(readlink -f "$d")"))"
+          ${pkgs.sg3_utils}/bin/sg_start --start "$d" || true
+        fi
+      done
+      n=0
+      until ${zpool} import -f -N -o readonly=on -R ${oldAltroot} ${oldGuid} ${oldName}; do
+        n=$((n + 1))
+        [ "$n" -ge 18 ] && { echo "old pool import failed after $n tries" >&2; exit 1; }
+        log "import attempt $n failed; retrying in 10 s"
+        sleep 10
+      done
     fi
     [ -s ${oldKey} ] || { echo "${oldKey} missing" >&2; exit 1; }
 

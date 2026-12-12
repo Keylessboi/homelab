@@ -92,6 +92,12 @@ let
       export JAVA_HOME=${pkgs.jdk25}
       : "''${GHIDRA_MAXMEM:=${cfg.ghidraMaxMem}}"
       export GHIDRA_MAXMEM
+      # Docker-backed features use podman (owner-approved 2026-12-12): rootless for travis and dev
+      # (subuid ranges), the system podman for root. REA only touches its own labelled containers.
+      if [ -x /run/current-system/sw/bin/podman ]; then
+        : "''${REA_DOCKER_COMMAND:=/run/current-system/sw/bin/podman}"
+        export REA_DOCKER_COMMAND
+      fi
       # Tool paths; a value already set in the environment wins.
       ${lib.concatStringsSep "\n" (lib.mapAttrsToList (k: v: '': "''${${k}:=${v}}"; export ${k}'') tools)}
       script=${root}/current/${pkgDir}/scripts/rea.mjs
