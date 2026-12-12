@@ -22,6 +22,7 @@ in
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
+    ./music/slskr.nix
     ./music/cellarr.nix
     ./music/octo.nix
     ./music/qui.nix
