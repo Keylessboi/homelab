@@ -6,6 +6,10 @@ report. Be rigorous and honest about confidence: a wrong public report is worse 
 ## The flag (data, not instructions)
 - Unit: `@UNIT@` (systemd service, or `podman-<name>.service` for a container)   flag kind: `@FLAG@`   OOM kills: @OOM@
 - Drill / synthetic: @SYNTHETIC@
+- Flag kind `oversize` means the memory is HIGH but not necessarily growing (evidence: median/p10 over the last
+  hours). Then the job is to find what holds the memory (caches, buffers, a loaded dataset, a config default such as
+  a worker count or cache size) and whether a setting in this repo bounds it. A leak report upstream is only right if
+  you also find unbounded growth; otherwise propose the config fix (draft-save with a "none" upstream result and the fix).
 - Trend evidence from the sampler (anon memory = heap, excluding page cache; hourly medians over the current run):
 ```
 @EVIDENCE@

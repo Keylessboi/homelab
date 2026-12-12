@@ -34,6 +34,11 @@ CFG = {
     "keep_days": 7.0, "window_h": 72.0, "min_hours": 24.0, "min_growth_mib": 200.0, "min_growth_pct": 25.0,
     "min_tau": 0.8, "min_r2": 0.85, "max_step_share": 0.25, "min_fill": 0.75, "oom_hours": 24.0,
     "diag_days": 7.0, "diag_per_day": 2,
+    # oversize: a unit whose memory stays high is reported even when it does not grow (2026-12-12: octo held
+    # 1.4 GB for hours and shrank, so the growth rule never saw it). Median anon over the last big_hours of the
+    # current run above big_mib, with samples covering at least min_fill of that time. big_ignore: units
+    # that are big by design (regex, empty = none).
+    "big_mib": 512.0, "big_hours": 6.0, "big_ignore": "",
     # generic only: our own jobs and transient experiments (no per-app entries; see docs/leakwatch.md)
     "ignore": r"^(homelab-.*|user@.*|.*-trial.*|.*-test.*|lw-test.*|run-.*)\.service$",
     "auto_post": False, "auto_post_days": 30.0, "never_repo": "",
@@ -241,6 +246,30 @@ def analyse(pts):
     return (None, "; ".join(why)) if why else (ev, None)
 
 
+def oversize(pts):
+    """Return (evidence, None) when the current run's memory stayed above big_mib for big_hours, else (None, why)."""
+    inv_now = pts[-1][3]
+    seg = []
+    for p in reversed(pts):
+        if p[3] != inv_now:
+            break
+        seg.append(p)
+    seg.reverse()
+    t_end = seg[-1][0]
+    win = [p for p in seg if p[0] >= t_end - CFG["big_hours"] * 3600]
+    if not win or t_end - win[0][0] < 0.9 * CFG["big_hours"] * 3600:
+        return None, "run shorter than %g h" % CFG["big_hours"]
+    if len(win) < CFG["min_fill"] * CFG["big_hours"] * 6:          # one sample per 10 min
+        return None, "too many gaps"
+    anon = sorted(p[1] for p in win)
+    med, low = statistics.median(anon), anon[len(anon) // 10]
+    if low < CFG["big_mib"] * MiB:
+        return None, "below %d MiB at times (p10 %d MiB)" % (CFG["big_mib"], low / MiB)
+    return {"hours": round((t_end - win[0][0]) / 3600, 1), "median_mib": round(med / MiB), "p10_mib": round(low / MiB),
+            "max_mib": round(anon[-1] / MiB), "current_mib": round(seg[-1][2] / MiB), "threshold_mib": CFG["big_mib"],
+            "series": [[p[0], round(p[1] / MiB)] for p in win][::6]}, None
+
+
 OOM_RX = re.compile(r"^(\S+\.service|libpod-[0-9a-f]+\.scope): .*(?:killed by the OOM killer|Failed with result 'oom-kill')")
 
 
@@ -291,6 +320,13 @@ def cmd_detect(a):
             seen.add(u)
             f = flags.setdefault(u, {"kind": "growth", "first": now})
             f.update(kind="growth", last=now, evidence=ev)
+        elif not (CFG["big_ignore"] and re.search(CFG["big_ignore"], u)):
+            bev, _ = oversize(pts)
+            if bev:
+                seen.add(u)
+                f = flags.setdefault(u, {"kind": "oversize", "first": now})
+                f.update(kind="oversize", last=now, evidence=bev)
+                verdicts[u] = "OVERSIZE"
     for u, n in oom_units(hist.get("oom_scan", now - 3600)).items():
         if not ign.search(u):
             seen.add(u)
@@ -321,7 +357,7 @@ def cmd_detect(a):
     save(FLAGS, flags)
     save(HIST, hist)
     for u, v in verdicts.items():
-        if v != "LEAK" and os.environ.get("LEAK_VERBOSE"):
+        if v not in ("LEAK", "OVERSIZE") and os.environ.get("LEAK_VERBOSE"):
             print("%s: no (%s)" % (u, v))
     print("checked %d units, %d flagged%s" % (len(verdicts), len(seen), ": " + ", ".join(sorted(seen)) if seen else ""))
     if not a.no_queue and any(f.endswith(".json") for f in os.listdir(QUEUE)):
