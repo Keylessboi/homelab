@@ -232,13 +232,20 @@ in
         || ${zfs} create -o mountpoint=none -o canmount=off tank/replicas/rpool/postgres
     '';
   };
+  # The zfs allow/unallow in ExecStartPre/ExecStopPost wait for a txg sync on tank. Under heavy
+  # tank I/O (sanoid prune, transcode, big writes) that took > 90 s once and the unit failed in
+  # stop-post although the send had succeeded; give the hooks room instead of the 90 s default.
   systemd.services.syncoid-rpool-apps = {
     after = [ "zfs-replicas-parent.service" ];
     requires = [ "zfs-replicas-parent.service" ];
+    serviceConfig.TimeoutStartSec = "10min";
+    serviceConfig.TimeoutStopSec = "10min";
   };
   systemd.services.syncoid-rpool-postgres = {
     after = [ "zfs-replicas-parent.service" ];
     requires = [ "zfs-replicas-parent.service" ];
+    serviceConfig.TimeoutStartSec = "10min";
+    serviceConfig.TimeoutStopSec = "10min";
   };
 
   # Disk health. Notification hook is a stub: smartd only logs/walls for now.
