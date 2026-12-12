@@ -42,7 +42,8 @@ A unit whose anon memory stays above **512 MiB** (`big_mib`) for the last **6 h*
 the samples, so short dips clear it) is flagged `oversize` even if it does not grow. The growth rule alone missed octo on
 2026-12-11: it held 1.2-1.4 GB for hours, then shrank, so it was never a "leak". An oversize flag queues the same
 diagnosis (find what holds the memory and the setting that bounds it). It never auto-posts upstream (auto-post needs a
-growth flag). `big_ignore` (regex in `LEAK_CFG`) exempts units that are big by design; empty by default.
+growth flag). `big_ignore` (regex in `LEAK_CFG`) exempts units that are big by design; empty by default. Transient units (started with
+`systemd-run`, any `--unit` name, e.g. a VM sized by its `-m`) are never flagged `oversize`; growth and OOM still apply.
 
 ## Diagnosis (`homelab-leakdiag`, the agent of `homelab.agent.backend`)
 At most one per unit per 7 days and 2 per day; skipped (queue kept) while the owner is gaming. Prompt:

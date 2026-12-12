@@ -305,6 +305,12 @@ def oom_units(since):
     return out
 
 
+def transient(unit):
+    """systemd-run units (any --unit name) are hand-started experiments, e.g. a VM whose size is its -m option:
+    big by design, so never `oversize`. Growth and OOM checks still apply to them."""
+    out = run([SYSTEMCTL, "show", unit, "-p", "FragmentPath", "--value"], timeout=10).strip()
+    return out.startswith("/run/systemd/transient/")
+
 def cmd_detect(a):
     os.makedirs(QUEUE, exist_ok=True)
     now = int(time.time())
@@ -320,7 +326,7 @@ def cmd_detect(a):
             seen.add(u)
             f = flags.setdefault(u, {"kind": "growth", "first": now})
             f.update(kind="growth", last=now, evidence=ev)
-        elif not (CFG["big_ignore"] and re.search(CFG["big_ignore"], u)):
+        elif not (CFG["big_ignore"] and re.search(CFG["big_ignore"], u)) and not transient(u):
             bev, _ = oversize(pts)
             if bev:
                 seen.add(u)
