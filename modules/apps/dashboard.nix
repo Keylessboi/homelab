@@ -242,8 +242,18 @@ in
 
     environment.systemPackages = [ cli ];
 
-    services.caddy.virtualHosts.${host}.extraConfig = l.protectedSite {
-      upstream = "127.0.0.1:${toString cfg.port}";
+    services.caddy.virtualHosts.${host} = {
+      extraConfig = l.protectedSite {
+        upstream = "127.0.0.1:${toString cfg.port}";
+      };
+      # Group-readable like the other vhosts' logs (modules/apps/security.nix) so CrowdSec
+      # (group caddy) can tail it; the NixOS default leaves Caddy's 0600.
+      logFormat = ''
+        output file ${config.services.caddy.logDir}/access-${host}.log {
+          mode 0640
+        }
+        format json
+      '';
     };
   };
 }
