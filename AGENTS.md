@@ -215,6 +215,13 @@ All non-homelab development (app builds, cross-compiles, agent sessions) runs vi
 The God Mode harness and its OpenCode server run there as services, reached through OpenCode's
 own remote access (owner-approved): `docs/godmode.md`.
 
+## Reverse engineering (REA)
+REA (`rea` command, MCP server `rea` and the `reverse-engineer-anything` skill) is installed for every agent on
+the server (`docs/rea.md`, `modules/base/rea.nix`): for your own binaries, debugging, interop, firmware, malware
+triage and security research. Ghidra runs count as heavy work (gaming rule, maintenance window, `devrun` for big
+jobs); keep targets under `/srv/dev/<project>` and treat downloaded samples as untrusted. The rule against
+cracked games and DRM removal applies to REA too: do not use it for that or to unpack pirated repacks.
+
 ## Git
 Commit small, with clear messages, and push to `origin master` (the owner's GitHub repo) at each
 checkpoint: after a verified fix, after the health check, and before any reboot. Pre-approved by the

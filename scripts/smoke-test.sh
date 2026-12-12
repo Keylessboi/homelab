@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,parity]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,parity]
 #                              [--report PATH] [--no-color] [--scheduled] [--results PATH] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -988,6 +988,24 @@ authz_flow() {
   elif grep -qi 'redirect uri error' "$B" 2>/dev/null; then fail "$name.flow" "Authentik answers 'Redirect URI Error': provider redirect URIs do not match the app's current hostname"
   else fail "$name.flow" "authorize URL returned HTTP $code (location: $(loc | sed -E 's/\?.*//'))"; fi
 }
+sec_rea() {
+  hdr "Reverse engineering, REA (modules/base/rea.nix, docs/rea.md)"
+  local bin=/run/current-system/sw/bin/rea pj=/var/lib/rea/current/lib/node_modules/rea-agents/package.json v out
+  if [[ ! -x $bin ]]; then skip rea.install "off by design: homelab.rea is not enabled (no $bin)"; return; fi
+  if [[ -r $pj ]]; then
+    v=$(jq -r .version "$pj" 2>/dev/null)
+    pass rea.install "rea-agents ${v:-unknown version} installed in /var/lib/rea/current"
+  elif systemctl is-failed --quiet rea-install; then
+    fail rea.install "rea-install.service failed and $pj is missing (journalctl -u rea-install)"
+  else warn rea.install "$pj missing, rea-install has not finished or has not run yet (journalctl -u rea-install)"; fi
+  if systemctl is-failed --quiet rea-register; then fail rea.register "rea-register.service failed (journalctl -u rea-register; HOMELAB_RESULT line shows failed users)"
+  else pass rea.register "rea-register.service not failed"; fi
+  out=$(timeout 60 "$bin" doctor --json 2>/dev/null)
+  if jq -e '.. | objects | select(.id?=="ghidra" and .available?==true)' >/dev/null 2>&1 <<<"$out" \
+     || tr -d ' \n' <<<"$out" | grep -qE '"id":"ghidra"[^{}]*"available":true'; then
+    pass rea.ghidra "rea doctor: ghidra provider available"
+  else warn rea.ghidra "rea doctor --json (60 s limit) does not report the ghidra provider as available (output ${#out} bytes; run 'rea doctor' by hand, check GHIDRA_INSTALL_DIR/JAVA_HOME in the wrapper)"; fi
+}
 sec_parity() {
   hdr "Migration parity: SSO and config outside the databases (docs/migration-data-map.md)"
   local code u cfg v cs=cscli csc=()
@@ -1097,6 +1115,7 @@ want vpn    && sec_vpn
 want timers && sec_timers
 want backup && sec_backup
 want gaming && sec_gaming
+want rea    && sec_rea
 want parity && sec_parity
 
 printf '\n'; c 1; printf 'Summary: '; c 0

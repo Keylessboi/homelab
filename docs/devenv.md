@@ -42,6 +42,7 @@ and rebuild (the quota is re-applied at each start of the dataset unit).
 
 ## Services in the dev environment
 - God Mode, a coding-agent harness, and its OpenCode server (tailnet only): `docs/godmode.md`.
+- REA (reverse-engineering MCP server and skill) for all agents: `docs/rea.md`.
 
 ## Root access
 

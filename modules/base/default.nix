@@ -24,5 +24,6 @@
     ./updates.nix
     ./leakwatch.nix
     ./devenv.nix
+    ./rea.nix
   ];
 }
