@@ -24,7 +24,7 @@ in
   };
 
   virtualisation.oci-containers.containers.qui = {
-    image = "ghcr.io/autobrr/qui:v1.30.0";
+    image = "ghcr.io/autobrr/qui:v1.37.0@sha256:73e662791712a01dd1f7565b21792a406e3478f7257937e9e0bb110614cc4075";
     autoStart = true;
     user = "1000:1001";
     environment = {

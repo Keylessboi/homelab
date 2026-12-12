@@ -127,7 +127,7 @@ in
     };
 
     bgutil-provider = {
-      image = "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-node";
+      image = "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-node@sha256:d7d34108b76e52c7d3b575fe9e797e4bf41c1b2a08f80c5292eff6f851ce8472";
       autoStart = true;
       extraOptions = [
         "--network=${l.netName}"

@@ -11,7 +11,7 @@
 let
   domain = config.homelab.apps.domain;
   tag = "2026.8.7";
-  image = "ghcr.io/goauthentik/server:${tag}";
+  image = "ghcr.io/goauthentik/server:${tag}@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7";
   envFile = config.sops.templates."authentik.env".path;
   commonEnv = {
     AUTHENTIK_POSTGRESQL__HOST = "127.0.0.1";

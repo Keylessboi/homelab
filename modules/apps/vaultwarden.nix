@@ -35,7 +35,7 @@ in
   };
 
   virtualisation.oci-containers.containers.vaultwarden = {
-    image = "ghcr.io/timshel/oidcwarden:v2026.9.0-2-alpine";
+    image = "ghcr.io/timshel/oidcwarden:v2026.9.0-3-alpine@sha256:1a907e4eba84e8f38b3e12fb52bb9579628948b8d8eff24374bb6e23b53e4471";
     autoStart = true;
     volumes = [ "/srv/apps/vaultwarden:/data" ];
     environment = {

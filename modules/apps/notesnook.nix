@@ -181,7 +181,7 @@ in
 
   virtualisation.oci-containers.containers = {
     notesnook-db = common // {
-      image = "docker.io/library/mongo:8.0.32@sha256:d0d926f94df099bff534b7ee5b5986458131a22489dfff8664509af0c1e2ca9c";
+      image = "docker.io/library/mongo:8.0.40@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908";
       volumes = [ "${mongoDir}:/data/db" ];
       # TODO: upstream self-host runs mongo as a single-node replica set (rs0) and
       # needs `rs.initiate()` once; confirm against the source StatefulSet.

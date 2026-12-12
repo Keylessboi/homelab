@@ -19,7 +19,7 @@ let
   defs = {
     seedboxapi = {
       # MyAnonamouse seedbox IP updater; must egress through the VPN to report its IP.
-      image = "docker.io/myanonamouse/seedboxapi:20250413-0519";
+      image = "docker.io/myanonamouse/seedboxapi:20250413-0519@sha256:4712ede49e8c17ca1aee4cf61a145e249ddbb9498390b469c64b0b3086628259";
       vpn = true;
       # env var name = "<group>/<KEY>" in secrets/secrets.yaml
       secretEnv.mam_id = "mam/MAM_ID";
