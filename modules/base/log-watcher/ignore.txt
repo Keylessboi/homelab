@@ -28,6 +28,11 @@
 ^podman-octo\.service: .*(Download failed for|Acquisition failed for|Lidarr track heart failed)
 ^podman-octo-yt-dlp-shim\.service: .*WARNING yt-dlp exit
 
+# Octo Last.fm lookups answered 403: Last.fm rejects the API key (error 33, Pro subscription required),
+# an account matter for the owner, tracked once as complaint 20261213-032222-aac2. Each line names a
+# track, so without this every track opened its own issue (69 duplicates). Remove once the key works.
+^podman-octo\.service: .*last_fm_service: (Error fetching similar tracks from Last\.fm|Last\.fm artist\.gettoptracks failed) .*403 \(Forbidden\)
+
 # immich-machine-learning logs this once on every start; the service works.
 ^immich-machine-learning\.service: .*ERROR\s+Control server error: \[Errno 1\] Operation not
 
