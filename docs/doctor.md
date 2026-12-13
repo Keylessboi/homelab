@@ -22,6 +22,16 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261213-5 Rauthy trial container panics at startup
+- Status: fixed
+- First seen: 2026-12-13
+- Symptom: podman-rauthy-trial restart loop; trial sites answer 502.
+- Root cause: the module set SMTP_URL to a dead local address to "disable" mail; Rauthy 0.38.3 then requires an SMTP
+  username and password and panics (rauthy_config.rs validate_smtp). The module was written from docs without a run.
+- Fix: SMTP_URL removed; with no URL Rauthy skips mail.
+- Prevention: trial modules get a first start in isolation (as done for slskr in D-20261213-3) before the deploy.
+- Related: docs/rauthy-trial.md
+
 ## D-20261213-4 Caddy reload failed for the Rauthy trial sites
 - Status: fixed
 - First seen: 2026-12-13

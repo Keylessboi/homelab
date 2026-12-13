@@ -130,8 +130,8 @@ in
         HQL_DATA_DIR = "/app/data";
         BOOTSTRAP_DIR = "/app/bootstrap";
         BOOTSTRAP_ADMIN_EMAIL = "admin@localhost";
-        # No mail relay: the SMTP target is a dead local address; the trial users come from the bootstrap files.
-        SMTP_URL = "localhost";
+        # No mail: SMTP_URL unset, so Rauthy skips mail entirely (a set URL without username/password panics at
+        # startup, D-20261213-5); the trial users come from the bootstrap files.
         RAUTHY_ADMIN_EMAIL = "admin@localhost";
         EVENT_EMAIL = "admin@localhost";
         # No calls to GitHub, no sponsor mails, no metrics/swagger/LDAP listeners.
