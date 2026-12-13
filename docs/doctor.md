@@ -1,0 +1,77 @@
+# Problem log (doctor)
+
+Purpose: one place that records every problem found on this server, its cause, its fix and what now prevents or
+detects it, so the same fault is not diagnosed twice. Every fix to `modules/`, `scripts/`, `hosts/`, `flake.nix`
+or `.github/` adds or updates an entry here in the same commit, and the commit carries the trailer
+`Doctor: D-YYYYMMDD-N` (or `Doctor: none` for a non-fix change). Enforced by `.githooks/commit-msg` and by the
+`doctor-trailer` CI job. No secrets, serials, public IPs or content names in entries (public repo).
+
+Entry format, newest first:
+
+```
+## D-YYYYMMDD-N <short title>
+- Status: open | fixed | mitigated | wontfix
+- First seen: YYYY-MM-DD
+- Symptom: what was observed
+- Root cause: why
+- Fix: what was changed (commit short hash)
+- Prevention: check, alert or guard that now catches it
+- Related: complaint ids, docs
+```
+
+N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
+(Status, Fix, Prevention) and use its id in the trailer.
+
+## D-20261213-2 Stale Wolf stream session keeps gaming mode active
+- Status: open
+- First seen: 2026-12-13
+- Symptom: gaming mode stayed active for hours with nobody playing, so background jobs, updates and heavy work stayed paused.
+- Root cause: a Wolf stream session that was never closed (client gone, no game running) still counts as an active stream.
+- Fix: mitigated by ending the session by hand. No code change yet.
+- Prevention: TBD. Gaming mode should leave when a session is idle with no game container running and the GPU idle for a set time, and the smoke test should WARN when gaming mode has been active longer than N hours.
+- Related: `docs/gaming.md`
+
+## D-20261213-1 Old pool import failed at boot, music overlay missing
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: the old pool was not imported at boot, so the read-only music overlay on the library path was missing.
+- Root cause: `homelab-spindown-idle` stopped the old pool's SAS disk in the middle of its import. SAS disks do not start themselves again.
+- Fix: 905dece (music-migration spins up stopped SAS disks and retries the import), acd1af2 (a stopped SAS disk can no longer break a pool import).
+- Prevention: `homelab-disks-ready` before imports, a ZFS-label guard in the spindown job (never stops a disk that carries a pool label), smoke check `disk.ready`.
+- Related: `docs/music-cutover.md`, `docs/storage.md`
+
+## D-20261212-4 Notesnook Android client loops on SSE 401
+- Status: open
+- First seen: 2026-12-12
+- Symptom: the Android client repeatedly gets 401 on the SSE (live update) endpoint while normal sync works.
+- Root cause: not found yet.
+- Fix: none yet.
+- Prevention: none yet.
+- Related: complaint 20261212-053537-74a6
+
+## D-20261212-3 Leakwatch never flagged a large steady unit
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: a container unit sat at 1.2-1.4 GB for days and was never flagged.
+- Root cause: the detector only knew growth; a big unit that does not grow never matched.
+- Fix: 9464f98 (oversize rule), f2d2a0e (transient `systemd-run` units are never flagged as oversize).
+- Prevention: units that stay above the size threshold are flagged and diagnosed like growing ones.
+- Related: `docs/leakwatch.md`
+
+## D-20261212-2 Tracked Python bytecode dirtied the clone
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: `git status` showed modified `__pycache__` files after every Python run, which blocks GitOps deploys ("clone has uncommitted changes").
+- Root cause: bytecode files were committed to the repo.
+- Fix: 4c93335 (untracked the leakwatch bytecode).
+- Prevention: `__pycache__` is ignored; GitOps reports a dirty clone.
+- Related: `modules/base/gitops.nix`
+
+## D-20261212-1 SFTPGo exited at boot when Authentik was not ready
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: SFTPGo (WebDAV) was down after boot.
+- Root cause: Authentik's OIDC discovery answered 502 while it started; SFTPGo exited on the failed discovery and had no restart policy.
+- Fix: 9287883 (ordering after Authentik plus `Restart=on-failure`, retries until discovery answers).
+- Prevention: unit restarts by itself; the log watcher files failed units.
+- Related: `modules/apps/` files module

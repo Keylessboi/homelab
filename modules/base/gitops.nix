@@ -27,6 +27,8 @@ let
     # The clone belongs to ${cfg.user} (who also pushes from it); git runs as that user so
     # root never leaves root-owned files in it. Only nixos-rebuild runs as root.
     git() { runuser -u ${cfg.user} -- env HOME=${config.users.users.${cfg.user}.home} git "$@"; }
+    # Commit-message rule (docs/doctor.md): tracked hook dir, idempotent; worktrees of this clone inherit it.
+    [ "$(git config --get core.hooksPath || true)" = .githooks ] || git config core.hooksPath .githooks
     exec 9>${stateDir}/lock
     flock -n 9 || { echo "another deploy is running"; exit 0; }
 

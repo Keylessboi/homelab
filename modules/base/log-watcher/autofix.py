@@ -199,7 +199,7 @@ def attempt(issue, no_push, force, model):
         "THIS IS A TEST RUN: do not push, and do not change anything outside this worktree except what is "
         "needed to diagnose. Diagnose only; describe the fix you would make in the note." if no_push else
         "Commit in this worktree on a branch (`git switch -c %s`), with `git %s commit`, a clear message "
-        "that does not contain secrets, ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. "
+        "that does not contain secrets, ending with the trailer `Doctor: D-YYYYMMDD-N` (add or update that entry in docs/doctor.md in the same commit; `Doctor: none` only if nothing is fixed) and the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. "
         "Then `git fetch origin %s && git rebase origin/%s` if needed and push with "
         "`git push origin HEAD:%s` (the clone's deploy key is configured; never force). If the push is rejected "
         "because master moved, rebase once and retry." % (branch, " ".join(GIT_ID), BRANCH, BRANCH, BRANCH))

@@ -45,3 +45,45 @@ jobs:
       - name: Build Caddy with plugins (checks the withPlugins hash)
         working-directory: src
         run: nix build --no-link -L "path:$PWD#nixosConfigurations.awesomemediaserver.config.services.caddy.package"
+
+  # Problem log rule (AGENTS.md "Problem log", docs/doctor.md): the local hook .githooks/commit-msg can be
+  # bypassed (--no-verify, other clones), so every pushed commit is checked again here.
+  doctor-trailer:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Commits touching modules/scripts/hosts/flake.nix/.github carry a valid Doctor trailer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          api() { curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/$1"; }
+          mkdir src
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${AFTER}" \
+            | tar -xz -C src --strip-components=1
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            shas="$AFTER"                                  # new branch: only the head commit
+          else
+            shas=$(api "compare/${BEFORE}...${AFTER}" | jq -r '.commits[].sha') || shas="$AFTER"
+          fi
+          bad=0
+          for sha in $shas; do
+            c=$(api "commits/${sha}")
+            msg=$(jq -r '.commit.message' <<<"$c")
+            if grep -qE '^(Homelab-Update: true|Homelab-Update-Reverted:)' <<<"$msg"; then continue; fi
+            touches=$(jq -r '[.files[].filename | select(test("^(modules/|scripts/|hosts/|[.]github/)") or . == "flake.nix")] | length' <<<"$c")
+            [ "$touches" -gt 0 ] || continue
+            t=$(grep -E '^Doctor:[[:space:]]*' <<<"$msg" | tail -n1 | sed -E 's/^Doctor:[[:space:]]*//; s/[[:space:]]+$//' || true)
+            if [ -z "$t" ]; then
+              echo "::error::${sha:0:10}: touches modules/scripts/hosts/flake.nix/.github but has no 'Doctor: D-YYYYMMDD-N' or 'Doctor: none' trailer"; bad=1
+            elif [ "$t" != none ]; then
+              if ! [[ "$t" =~ ^D-[0-9]{8}-[0-9]+$ ]]; then
+                echo "::error::${sha:0:10}: bad Doctor trailer '$t'"; bad=1
+              elif ! grep -qE "^## ${t}( |\$)" src/docs/doctor.md; then
+                echo "::error::${sha:0:10}: $t is not a heading in docs/doctor.md"; bad=1
+              fi
+            fi
+          done
+          exit $bad

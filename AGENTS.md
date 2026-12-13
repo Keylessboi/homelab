@@ -182,6 +182,14 @@ issue: `homelab-agent-decision ask --job <job or session name> --url <artifact l
 put the link in your final message, and carry on with any work that does not depend on the answer. When
 the owner has answered, `homelab-agent-decision done --job <name>`. Details: `modules/base/agent-decisions.nix`.
 
+## Problem log (docs/doctor.md)
+Every fix gets a new or updated entry in `docs/doctor.md` (symptom, root cause, fix, prevention) IN THE SAME COMMIT.
+A commit touching `modules/`, `scripts/`, `hosts/`, `flake.nix` or `.github/` must end with a trailer `Doctor: D-YYYYMMDD-N`
+(that entry must be in the commit's `docs/doctor.md`) or `Doctor: none` (feature, not a fix). Docs-only commits and the
+nightly updater's (`Homelab-Update`) are exempt. `.githooks/commit-msg` enforces it locally (`core.hooksPath`, set by
+GitOps) and the `doctor-trailer` CI job again on push. A problem you cannot fix now gets an entry with Status open, in
+addition to the complaint.
+
 ## Anything not working must be reported (no silent failures)
 The owner is told about every problem; nothing may sit in a log or a WARN line unseen.
 - `homelab-smoke-scheduled` runs `scripts/smoke-test.sh --scheduled` every 6 h and once after each deploy (never

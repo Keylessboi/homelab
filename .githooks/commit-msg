@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Problem-log rule (AGENTS.md, docs/doctor.md): a commit that changes the running system (modules/, scripts/,
+# hosts/, flake.nix, .github/) must say which problem log entry it belongs to, or that it is not a fix.
+#   Doctor: D-YYYYMMDD-N   the entry exists as a heading in the staged docs/doctor.md
+#   Doctor: none           feature or other non-fix change
+# Exempt: the nightly updater (Homelab-Update / Homelab-Update-Reverted trailers) and commits that touch
+# only docs/ or *.md. Enabled by `git config core.hooksPath .githooks` (set by gitops.nix).
+set -u
+msgfile=${1:?commit message file}
+
+if grep -qE '^(Homelab-Update: true|Homelab-Update-Reverted:)' "$msgfile"; then
+  exit 0
+fi
+
+# Files in this commit (index vs HEAD; --amend is covered by the same index diff).
+files=$(git diff --cached --name-only --diff-filter=ACMRTD 2>/dev/null) || files=""
+touches=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  case "$f" in
+    docs/*|*.md) continue ;;
+    modules/*|scripts/*|hosts/*|flake.nix|.github/*) touches=1 ;;
+  esac
+done <<<"$files"
+[ "$touches" = 1 ] || exit 0
+
+trailer=$(grep -E '^Doctor:[[:space:]]*' "$msgfile" | tail -n1 | sed -E 's/^Doctor:[[:space:]]*//; s/[[:space:]]+$//')
+
+fail() {
+  cat >&2 <<MSG
+commit-msg: $1
+
+This commit changes modules/, scripts/, hosts/, flake.nix or .github/, so it needs a trailer line
+in the message, as the last paragraph:
+  Doctor: D-YYYYMMDD-N   this fixes (or mitigates) a problem; add or update that entry in docs/doctor.md
+                         in the SAME commit (git add docs/doctor.md)
+  Doctor: none           feature or other change that fixes no problem
+Rules: docs/doctor.md and AGENTS.md ("Problem log").
+MSG
+  exit 1
+}
+
+[ -n "$trailer" ] || fail "missing 'Doctor:' trailer."
+[ "$trailer" = none ] && exit 0
+printf '%s' "$trailer" | grep -qE '^D-[0-9]{8}-[0-9]+$' || fail "bad Doctor trailer '$trailer'."
+
+if ! git show :docs/doctor.md 2>/dev/null | grep -qE "^## ${trailer}( |\$)"; then
+  fail "$trailer is not a heading in the staged docs/doctor.md (add the entry and 'git add docs/doctor.md')."
+fi
+exit 0

@@ -92,7 +92,7 @@ def attempt(item):
     os.makedirs(out, exist_ok=True)
     branch = "leakdiag/" + tag
     push = ("Commit in this worktree on a branch (`git switch -c %s`), with `git %s commit`, a clear message without secrets, "
-            "ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; then `git fetch origin %s && git rebase "
+            "ending with the trailer `Doctor: D-YYYYMMDD-N` (add or update that entry in docs/doctor.md in the same commit; `Doctor: none` only if nothing is fixed) and the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; then `git fetch origin %s && git rebase "
             "origin/%s` if needed and `git push origin HEAD:%s` (deploy key configured; never force)." % (branch, " ".join(GIT_ID), BRANCH, BRANCH, BRANCH))
     tpl = open(PROMPT).read()
     ev = dict(flag.get("evidence") or {})
