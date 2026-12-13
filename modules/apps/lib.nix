@@ -7,6 +7,9 @@ rec {
   netName = "homelab";
   subnet = "10.89.0.0/24";
   hostAddr = "10.89.0.1";
+  # Fixed address of the cellarr container: Prowlarr (inside the airvpn namespace, which routes to this
+  # subnet but not to host loopback) pushes indexers to it. Keep in sync with --ip in cellarr.nix.
+  cellarrAddr = "10.89.0.20";
 
   # Old in-cluster service names that are stored inside migrated app databases/configs,
   # mapped to where the (native) service lives now. Containers get these as --add-host

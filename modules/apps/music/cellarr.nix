@@ -86,6 +86,7 @@ in
       ports = [ "127.0.0.1:8686:8686" ];
       extraOptions = [
         "--network=${l.netName}"
+        "--ip=${l.cellarrAddr}" # fixed so Prowlarr in the VPN namespace can reach it (prowlarr.nix)
         "--network-alias=lidarr.lidarr.svc.cluster.local"
         "--network-alias=cellarr-shadow.lidarr.svc.cluster.local"
         "--network-alias=cellarr"

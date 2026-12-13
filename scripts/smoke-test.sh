@@ -47,7 +47,7 @@ STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesn
 AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite users (forward auth)
 # Containers (podman-<name>.service); optional custom ones in custom-containers.nix are off.
 CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
-NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
+NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd prowlarr caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
 
 DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1; SCHEDULED=0; RESULTS=""
 ORIG_ARGS=("$@")  # the parse loop below shifts "$@" away; keep a copy for the nix-shell re-exec
@@ -771,6 +771,19 @@ data = \"{\\\"username\\\":\\\"$(cq "$su")\\\",\\\"password\\\":\\\"$(cq "$sp")\
 
   # ---- FlareSolverr, beets
   code=$(hc "$B" "http://127.0.0.1:8191/health"); [[ $code == 200 ]] && pass flaresolverr.health "/health 200" || fail flaresolverr.health "HTTP $code"
+
+  # ---- Prowlarr (prowlarr.nix): API key from its config.xml (never printed), health issues counted
+  local pk
+  pk=$(sed -n 's:.*<ApiKey>\([^<]*\)</ApiKey>.*:\1:p' /var/lib/prowlarr/config.xml 2>/dev/null | head -1)
+  if [[ -z $pk ]]; then warn prowlarr.api "TODO: no ApiKey in /var/lib/prowlarr/config.xml yet (service never started?)"
+  else
+    SEEN+=("$pk")
+    code=$(hc "$B" "http://$NS_ADDR:9696/api/v1/health" "header = \"X-Api-Key: $(cq "$pk")\"")
+    if [[ $code == 200 ]]; then
+      nh=$(jq 'length' "$B" 2>/dev/null); ne=$(jq '[.[]|select(.type=="error")]|length' "$B" 2>/dev/null)
+      [[ ${nh:-0} == 0 ]] && pass prowlarr.api "/api/v1/health 200, no health issues" || warn prowlarr.api "/api/v1/health 200 but ${nh} health issue(s), ${ne:-0} error(s) (indexers failing, proxy or application unreachable); see docs/prowlarr.md"
+    else fail prowlarr.api "/api/v1/health HTTP $code at the namespace address"; fi
+  fi
   cfgf=$(systemctl cat beets-import 2>/dev/null | grep -oE -- '--config [^ ]+' | head -1 | cut -d' ' -f2); beetbin=$(systemctl cat beets-import 2>/dev/null | grep -oE '/nix/store/[^ ]*/bin/beet' | head -1)
   if [[ -x $beetbin && -n $cfgf ]]; then
     v=$(runuser -u media -- "$beetbin" --config "$cfgf" version 2>&1 | head -1)

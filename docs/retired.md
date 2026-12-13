@@ -8,7 +8,8 @@ not migrated to the NixOS rebuild. Their data may remain on `tank` until trimmed
 - MinIO (CNPG WAL archive / restic repo target of the old cluster)
 - Pelican / wings game-server stack, pumpkin-games
 - Bitmagnet
-- Readarr, Prowlarr (prowlarr.sandstorm.chat and its Authentik outpost ingress are gone)
+- Readarr (retired for good). Prowlarr was retired with the cluster but is back since 2026-12-13 as a VPN-confined,
+  UI-on-demand service with no public hostname (`docs/prowlarr.md`); its old hostname and Authentik outpost ingress stay gone
 - Invidious, Funkwhale, Memos, Blinko, PeerTube, AIOStreams
 - nyc-transit
 - spatial-sidecar and the spatial audio library (retired entirely)

@@ -31,6 +31,7 @@ in
     ./music/navidrome.nix
     ./music/beets.nix
     ./music/flaresolverr.nix
+    ./music/prowlarr.nix
     ./music/custom-containers.nix
     ./music/retention.nix
     ./music/opus.nix
@@ -56,6 +57,13 @@ in
   };
 
   config = {
+    # Prowlarr back, owner request 2026-12-13 (docs/prowlarr.md). Seeded once from the old pool's DB copy
+    # (read-only source; skipped once /var/lib/prowlarr/prowlarr.db exists).
+    homelab.music.prowlarr = {
+      enable = true;
+      seedDb = "/oldtank/extra/nfs-csi/prowlarr/prowlarr-config/prowlarr.db";
+    };
+
     # PoC, owner request 2026-12-13, loopback only (docs/rauthy-trial.md).
     homelab.rauthyTrial.enable = true;
 

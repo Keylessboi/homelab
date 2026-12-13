@@ -63,7 +63,7 @@ immich, vaultwarden, authentik, octo (+ `/rest`), navidrome (+ `/rest`, `/share`
 qui, notesnook-api/auth/events/files/mono, and new `files` (SFTPGo). Forward auth (Authentik
 embedded outpost on 127.0.0.1:9000) protects lidarr, navidrome, qui and octo exactly like the
 `*-outpost` ingresses did; Subsonic paths bypass it with Authentik identity headers stripped.
-Prowlarr is retired. DNS and the router port-forward (80/443 to 192.168.1.67) must be repointed
+Prowlarr keeps no public hostname (it runs inside the VPN namespace, `docs/prowlarr.md`). DNS and the router port-forward (80/443 to 192.168.1.67) must be repointed
 from the old Traefik address.
 
 ## Retention (owner rule)
