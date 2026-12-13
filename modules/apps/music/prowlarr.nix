@@ -73,6 +73,8 @@ in
       description = "Seed Prowlarr from the old database (once)";
       before = [ "prowlarr.service" ];
       requiredBy = [ "prowlarr.service" ];
+      # The old pool is imported and mounted by the migration unit.
+      after = [ "music-migration-mounts.service" ];
       unitConfig.ConditionPathExists = "!${stateDir}/prowlarr.db";
       serviceConfig = {
         Type = "oneshot";
