@@ -127,7 +127,7 @@ hosts (same shape Kanidm would need), which still saves the Authentik memory.
 
 ### Phases
 
-1. Proof of concept off the live path (no DNS, no live users): run the pinned Rauthy image on a loopback port, no
+1. Proof of concept off the live path (built as the loopback trial, `docs/rauthy-trial.md`) (no DNS, no live users): run the pinned Rauthy image on a loopback port, no
    Caddy vhost, test with `curl --resolve` / SSH tunnel and a throw-away Caddy on another port. Verify: Caddy
    `forward_auth` against `/auth/v1/clients/<id>/forward_auth` with `redirect_state=302` and the injected callback;
    header names and the groups separator (the dashboard splits on `|`); Immich RS256; Vaultwarden refresh with

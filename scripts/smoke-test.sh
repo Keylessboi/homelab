@@ -41,7 +41,7 @@ LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
 GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
-LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019"
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
 STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
 AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite users (forward auth)

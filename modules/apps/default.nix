@@ -19,6 +19,7 @@ in
     ./dashboard.nix
     ./gaming.nix
     ./godmode.nix
+    ./rauthy-trial.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
@@ -55,6 +56,19 @@ in
   };
 
   config = {
+    # PoC, owner request 2026-12-13, loopback only (docs/rauthy-trial.md).
+    homelab.rauthyTrial.enable = true;
+
+    # slskr: trial, owner request 2026-12-13; turn off after the evaluation. Soulseek login with ONE
+    # owner-approved trial username (not a random one; the owner accepts the account risk). The
+    # credential files are root-only local files, never in the repo or sops.
+    homelab.music.slskr = {
+      enable = true;
+      soulseekLogin = true;
+      soulseekUsernameFile = "/var/lib/homelab-trials/slskr/soulseek_username";
+      soulseekPasswordFile = "/var/lib/homelab-trials/slskr/soulseek_password";
+    };
+
     virtualisation.podman.enable = true;
     virtualisation.oci-containers.backend = lib.mkDefault "podman";
 

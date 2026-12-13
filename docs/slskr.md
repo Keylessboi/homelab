@@ -27,23 +27,39 @@ together (compare with the new release's `SHA256SUMS.txt`, convert with `nix has
   permanent, give it `rpool/apps/slskr` like slskd (storage.md).
 - Limits: `MemoryMax=512M`, `CPUQuota=50%`. No import of slskd's DB/YAML.
 
-## Trial steps (owner)
-1. Wait until the RAM-heavy VM is gone. Use a throwaway Soulseek account, not the slskd login.
-2. `sops secrets/secrets.yaml`: add `slskr/API_KEY` (16-255 chars), `slskr/SOULSEEK_USERNAME`,
-   `slskr/SOULSEEK_PASSWORD`, `slskr/WEB_PASSWORD`.
-3. In a small module (or `slskr.nix`) declare them (`sops.secrets."slskr/API_KEY" = { };` etc.; only after they exist
-   in `secrets.yaml`, otherwise activation fails for everything) and set
-   `homelab.music.slskr = { enable = true; apiKeyFile = config.sops.secrets."slskr/API_KEY".path; ... };`
-   (all four `*File` options; the build asserts when one is missing).
-4. `nixos-rebuild test` first, then `switch`, in the maintenance window, not while gaming.
-5. `systemctl status slskr`, `journalctl -u slskr`; web UI via the host `http://192.168.15.1:5031`.
-6. Compat check (needs jq): `SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=<slskd key> SLSKR_URL=http://192.168.15.1:5031
+## Trial phases (self-provisioned, owner request 2026-12-13)
+The trial is ON in `modules/apps/default.nix` (`homelab.music.slskr = { enable = true; soulseekLogin = false; }`, comment
+"turn off after the evaluation"). The owner creates nothing by hand for phase A.
+
+**Phase A, API shape only, no Soulseek contact (current).** `soulseekLogin = false`: `auto_connect` and `reconnect` are
+off (config and `SLSKR_AUTO_CONNECT/RECONNECT` env) and slskr is given NO Soulseek credentials at all (no placeholder
+account: with neither `slsk-username` nor `slsk-password` credential present its systemd credential store reports "none
+configured", checked in `credential_store.rs` at v0.2.108). It never talks to the Soulseek server, so searches and
+downloads cannot complete; this phase only tests the HTTP API (`scripts/slskr-compat-check.sh`, login, options, memory).
+- `generateTrialSecrets` (default true): unit `slskr-trial-secrets` (root, oneshot, before `slskr`, idempotent) creates
+  `/var/lib/homelab-trials/slskr/` (0700 root) with `api_key` (32 bytes hex) and `web_password` (24 chars) only when
+  missing (umask 077, nothing is echoed to the journal, nothing in the Nix store). `apiKeyFile` and `webPasswordFile`
+  default to those files.
+- Read the web password (user `slskr`) as root: `sudo cat /var/lib/homelab-trials/slskr/web_password`. The API key is
+  `sudo cat /var/lib/homelab-trials/slskr/api_key`. Delete the directory to rotate (the next start recreates them).
+
+**Phase B, real Soulseek connection (not enabled).** Needs a Soulseek account the OWNER registers by hand once, never a
+generated username: the Soulseek server rules forbid automated or randomly generated account creation
+(https://www.slsknet.org/news/node/681; see the login section of the protocol notes in the Nicotine+ docs), and the
+trial shares the AirVPN exit IP with slskd, so a ban would hit the real login too. Then add the credentials to sops
+(`slskr/SOULSEEK_USERNAME`, `slskr/SOULSEEK_PASSWORD`, declare them), and set `soulseekLogin = true` with
+`soulseekUsernameFile`/`soulseekPasswordFile`. The build asserts if they are missing.
+
+## Trial steps
+1. Wait until the RAM-heavy VM is gone, and until the owner is not gaming.
+2. `nixos-rebuild test` first, then `switch`, in the maintenance window.
+3. `systemctl status slskr-trial-secrets slskr`, `journalctl -u slskr`; web UI via the host `http://192.168.15.1:5031`.
+4. Compat check (needs jq): `SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=<slskd key> SLSKR_URL=http://192.168.15.1:5031
    SLSKR_KEY=<slskr key> scripts/slskr-compat-check.sh`. Read-only; prints status codes and key-path differences and ends
-   with `HOMELAB_RESULT failed=N`. Then do a manual throwaway search and download from the slskr UI and through a test
-   client, since state-changing endpoints (`POST /searches`, `POST /transfers/downloads/{user}`) are not scripted.
-7. Compare memory and CPU: `systemctl show -p MemoryCurrent -p CPUUsageNSec slskd slskr` after an hour of idle and after
-   a few searches. Check `ip netns exec airvpn ss -tlnp` shows 5031 and 6875 and nothing listens on the host.
-8. Rollback: set `enable = false`, rebuild. State in `/var/lib/slskr` and `/srv/scratch/slskr-trial` can be deleted.
+   with `HOMELAB_RESULT failed=N`. State-changing endpoints (`POST /searches`, downloads) need phase B.
+5. Compare memory and CPU: `systemctl show -p MemoryCurrent -p CPUUsageNSec slskd slskr` after an hour of idle and after
+   a few searches (phase A has no searches). Check `ip netns exec airvpn ss -tlnp` shows 5031 and 6875 and nothing listens on the host.
+6. Rollback: set `enable = false`, rebuild. State in `/var/lib/slskr` and `/srv/scratch/slskr-trial` can be deleted.
 
 ## Unverified (checked only against docs and source, never run here)
 Response shapes of the endpoints, batch endpoints, per-key role/CIDR via `SLSKD_API_KEYS_JSON`, the TOML key names used

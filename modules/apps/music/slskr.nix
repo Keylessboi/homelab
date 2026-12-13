@@ -4,9 +4,8 @@
 # - Pinned release binary (static musl build, sha256 from the release's SHA256SUMS.txt), no build.
 # - Runs in the `airvpn` namespace exactly like slskd (vpnConfinement), never outside it.
 # - Own web/API port (5031, slskd keeps 5030) and own Soulseek port (6875, slskd keeps 6874).
-# - Auth ON, API key + Soulseek login + web password come from files the owner provides
-#   (options below; NO sops.secrets key is declared here, the owner adds slskr/* to secrets.yaml and
-#   points the options at /run/secrets/...). The module refuses to build when a file is missing.
+# - Auth ON; API key + web password are self-provisioned (generateTrialSecrets, slskr-trial-secrets unit);
+#   Soulseek login: none in phase A (soulseekLogin = false, no contact); phase B needs an owner-made account.
 # - No shares, DHT/mesh/QUIC/overlay/pods/Spotify/webhooks/telemetry/version check off, no Caddy vhost,
 #   no firewall ports, downloads into /srv/scratch/slskr-trial (not backed up, never imported by the
 #   reapers/beets). State goes to StateDirectory (/var/lib/slskr on rpool/var): NO new ZFS dataset.
@@ -47,6 +46,9 @@ let
   pkg = slskr;
 
   stateDir = "/var/lib/slskr";
+  trialDir = "/var/lib/homelab-trials/slskr";
+  gen = cfg.generateTrialSecrets;
+  login = cfg.soulseekLogin;
   dlDir = "/srv/scratch/slskr-trial";
 
   settings = {
@@ -57,7 +59,7 @@ let
     app = {
       http_bind = "${nsAddr}:${toString cfg.webPort}"; # namespace address, reached by the host via DNAT
       state_dir = stateDir;
-      auto_connect = true;
+      auto_connect = cfg.soulseekLogin; # false: never contacts the Soulseek server (phase A)
       log_level = "info";
     };
     network = {
@@ -142,10 +144,20 @@ in
       default = [ ];
       description = "Shared directories. Must stay empty while homelab.music.migration.active (same rule as slskd).";
     };
-    apiKeyFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File with the API key (16-255 chars), e.g. /run/secrets/slskr/API_KEY after the owner adds the sops key."; };
-    soulseekUsernameFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File with the Soulseek login of a THROWAWAY account (not the slskd login)."; };
+    generateTrialSecrets = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Self-provision the API key and web password (random, root-only files under /var/lib/homelab-trials/slskr, created once by slskr-trial-secrets) as the defaults of apiKeyFile/webPasswordFile. Never generates a Soulseek account.";
+    };
+    soulseekLogin = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Connect to the Soulseek server. false = phase A, API-shape testing only, no Soulseek contact (no credentials are given to slskr, auto_connect and reconnect off). true needs an account the OWNER created by hand (soulseekUsernameFile/soulseekPasswordFile); generated usernames are against the Soulseek server rules.";
+    };
+    apiKeyFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = if gen then "${trialDir}/api_key" else null; defaultText = lib.literalExpression "generated file when generateTrialSecrets"; description = "File with the API key (16-255 chars), e.g. /run/secrets/slskr/API_KEY after the owner adds the sops key."; };
+    soulseekUsernameFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File with the login of an account the owner created by hand (only used when soulseekLogin = true; not the slskd login)."; };
     soulseekPasswordFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; };
-    webPasswordFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File with the web UI / session password (Octo logs in with it)."; };
+    webPasswordFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = if gen then "${trialDir}/web_password" else null; defaultText = lib.literalExpression "generated file when generateTrialSecrets"; description = "File with the web UI / session password (Octo logs in with it)."; };
     memoryMax = lib.mkOption { type = lib.types.str; default = "512M"; };
     cpuQuota = lib.mkOption { type = lib.types.str; default = "50%"; };
   };
@@ -153,9 +165,12 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = cfg.apiKeyFile != null && cfg.soulseekUsernameFile != null
-          && cfg.soulseekPasswordFile != null && cfg.webPasswordFile != null;
-        message = "homelab.music.slskr: set apiKeyFile, soulseekUsernameFile, soulseekPasswordFile and webPasswordFile (owner adds sops keys slskr/API_KEY, slskr/SOULSEEK_USERNAME, slskr/SOULSEEK_PASSWORD, slskr/WEB_PASSWORD, declares them, and points the options at /run/secrets/...). See docs/slskr.md.";
+        assertion = cfg.apiKeyFile != null && cfg.webPasswordFile != null;
+        message = "homelab.music.slskr: set apiKeyFile and webPasswordFile, or leave generateTrialSecrets = true. See docs/slskr.md.";
+      }
+      {
+        assertion = !login || (cfg.soulseekUsernameFile != null && cfg.soulseekPasswordFile != null);
+        message = "homelab.music.slskr: soulseekLogin = true needs soulseekUsernameFile and soulseekPasswordFile of a Soulseek account the OWNER created by hand. Do not generate usernames: the Soulseek server rules forbid automated/random account creation (https://www.slsknet.org/news/node/681). See docs/slskr.md.";
       }
       {
         assertion = !(config.homelab.music.migration.active && cfg.shareDirs != [ ]);
@@ -166,10 +181,33 @@ in
     users.users.slskr = { isSystemUser = true; group = "slskr"; };
     users.groups.slskr = { };
 
+    # Self-provisioned phase-A secrets: random, root-only, created once, never logged or in the store.
+    systemd.services.slskr-trial-secrets = lib.mkIf gen {
+      description = "Create the slskr trial API key and web password (once)";
+      before = [ "slskr.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = "root";
+        UMask = "0077";
+      };
+      path = [ pkgs.coreutils ];
+      script = ''
+        set -eu
+        umask 077
+        install -d -m 0700 -o root -g root /var/lib/homelab-trials ${trialDir}
+        cd ${trialDir}
+        if [ ! -s api_key ]; then head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > api_key.tmp && mv api_key.tmp api_key; fi
+        if [ ! -s web_password ]; then head -c 64 /dev/urandom | base32 | tr -d '=\n' | head -c 24 > web_password.tmp && mv web_password.tmp web_password; fi
+        chmod 0600 api_key web_password
+      '';
+    };
+
     systemd.services.slskr = {
       description = "slskr (Soulseek, slskd-compatible trial) inside the airvpn namespace";
       wantedBy = [ "multi-user.target" ];
-      after = [ "network-online.target" ];
+      after = [ "network-online.target" ] ++ lib.optional gen "slskr-trial-secrets.service";
+      requires = lib.optional gen "slskr-trial-secrets.service";
       vpnConfinement = {
         enable = true;
         vpnNamespace = "airvpn";
@@ -180,6 +218,8 @@ in
         SLSKR_DOWNLOADS_DIR = "${dlDir}/complete";
         SLSKR_INCOMPLETE_DIR = "${dlDir}/incomplete";
         SLSKR_AUTH_DISABLED = "false";
+        SLSKR_AUTO_CONNECT = if login then "true" else "false";
+        SLSKR_RECONNECT = if login then "true" else "false";
         SLSKR_DHT_ENABLED = "false";
         SLSKD_NO_VERSION_CHECK = "true";
       };
@@ -191,9 +231,12 @@ in
         Group = "slskr";
         StateDirectory = "slskr";
         StateDirectoryMode = "0700";
+        # Phase A (soulseekLogin = false): no slsk-* credentials at all. slskr's systemd credential store
+        # returns "none configured" when both files are absent (credential_store.rs load_systemd): no placeholder.
         LoadCredential = [
           "api-key:${toString cfg.apiKeyFile}"
           "web-password:${toString cfg.webPasswordFile}"
+        ] ++ lib.optionals login [
           "slsk-username:${toString cfg.soulseekUsernameFile}"
           "slsk-password:${toString cfg.soulseekPasswordFile}"
         ];
