@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261213-4 Caddy reload failed for the Rauthy trial sites
+- Status: fixed
+- First seen: 2026-12-13
+- Symptom: deploy rolled back with "Failed to reload caddy.service"; Caddy kept the old config (public sites up).
+- Root cause: the default per-site access log name is derived from the site address; for `http://localhost:PORT`
+  it contains `http:` and Caddy could not open it ("permission denied"), so the whole new config was rejected.
+- Fix: explicit log file names for both loopback trial sites (modules/apps/rauthy-trial.nix).
+- Prevention: TODO: validate the built Caddyfile with `caddy validate` AND a log-path check in CI or before switch
+  (validate alone passed; the failure is at runtime when opening log files).
+- Related: docs/rauthy-trial.md
+
 ## D-20261213-3 slskr trial failed to start; every GitOps deploy rolled back
 - Status: fixed
 - First seen: 2026-12-13
@@ -29,8 +40,9 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
   rolled back and retried every few minutes, each time reloading Caddy, nftables and the VPN namespace.
 - Root cause: slskr's slskd-compatibility layer inherits slskd's default HTTPS listener (all interfaces, port 5031),
   which collided with the trial's own HTTP bind on 5031. The module was written from the config source without a run.
-- Fix: SLSKD_NO_HTTPS=true in modules/apps/music/slskr.nix (this commit). GitOps timer paused by hand while the owner
-  was gaming, resumed after the fix.
+- Fix: SLSKD_NO_HTTPS=true (e6982d2); the next deploy still failed with the same error, so the web port moved
+  from 5031 (slskr's own default HTTPS port, confirmed by running the binary in an isolated namespace) to 5041.
+  GitOps timer paused by hand during both failures.
 - Prevention: TODO: GitOps should stop retrying the same failing commit (back off after one rollback and file a
   complaint) instead of re-switching every run.
 - Related: docs/slskr.md

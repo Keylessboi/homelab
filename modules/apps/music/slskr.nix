@@ -3,7 +3,7 @@
 #
 # - Pinned release binary (static musl build, sha256 from the release's SHA256SUMS.txt), no build.
 # - Runs in the `airvpn` namespace exactly like slskd (vpnConfinement), never outside it.
-# - Own web/API port (5031, slskd keeps 5030) and own Soulseek port (6875, slskd keeps 6874).
+# - Own web/API port (5041, slskd keeps 5030; 5031 is slskr's default HTTPS port) and own Soulseek port (6875, slskd keeps 6874).
 # - Auth ON; API key + web password are self-provisioned (generateTrialSecrets, slskr-trial-secrets unit);
 #   Soulseek login: none in phase A (soulseekLogin = false, no contact); phase B needs an owner-made account.
 # - No shares, DHT/mesh/QUIC/overlay/pods/Spotify/webhooks/telemetry/version check off, no Caddy vhost,
@@ -131,7 +131,7 @@ in
       description = "SRI sha256 of slskr-v<version>-x86_64-unknown-linux-musl.tar.gz.";
     };
     package = lib.mkOption { type = lib.types.package; readOnly = true; default = pkg; };
-    webPort = lib.mkOption { type = lib.types.port; default = 5031; description = "Web UI / API port inside the namespace (slskd uses 5030)."; };
+    webPort = lib.mkOption { type = lib.types.port; default = 5041; description = "Web UI / API port inside the namespace (slskd uses 5030; 5031 is slskr's own default HTTPS port, so avoid it)."; };
     listenPort = lib.mkOption { type = lib.types.port; default = 6875; description = "Soulseek peer port inside the namespace (slskd uses 6874). Only outbound works unless the owner forwards it at AirVPN and adds it to openVPNPorts."; };
     webUsername = lib.mkOption { type = lib.types.str; default = "slskr"; };
     apiKeyCidr = lib.mkOption {

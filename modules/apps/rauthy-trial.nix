@@ -161,11 +161,18 @@ in
 
     # Both sites are bound to 127.0.0.1 explicitly (the http:// scheme also turns off automatic HTTPS):
     # nothing is reachable from the LAN or the internet, only through an SSH tunnel.
-    services.caddy.virtualHosts."http://localhost:${toString uiPort}".extraConfig = ''
-      bind 127.0.0.1
-      reverse_proxy 127.0.0.1:${toString backend}
-    '';
-    services.caddy.virtualHosts."http://localhost:${toString appPort}".extraConfig = ''
+    # Explicit log names: the default (access-<site address>.log) contains "http:" and Caddy fails to open it,
+    # which made the whole Caddy reload fail (D-20261213-4).
+    services.caddy.virtualHosts."http://localhost:${toString uiPort}" = {
+      logFormat = "output file ${config.services.caddy.logDir}/access-rauthy-trial-ui.log";
+      extraConfig = ''
+        bind 127.0.0.1
+        reverse_proxy 127.0.0.1:${toString backend}
+      '';
+    };
+    services.caddy.virtualHosts."http://localhost:${toString appPort}" = {
+      logFormat = "output file ${config.services.caddy.logDir}/access-rauthy-trial-app.log";
+      extraConfig = ''
       bind 127.0.0.1
       # Rauthy's /callback injected into the protected app (book: work/forward_auth.md, "Caddy").
       handle /oidc/rauthy/callback {
@@ -188,5 +195,6 @@ in
         respond "ok" 200
       }
     '';
+    };
   };
 }

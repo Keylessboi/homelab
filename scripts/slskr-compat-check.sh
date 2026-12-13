@@ -2,7 +2,7 @@
 # Compare the slskd API (reference) with the slskr trial (docs/slskr.md): status codes and JSON key
 # shapes (jq paths, never values) for the READ-ONLY endpoints our clients use.
 #
-# Usage: SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=... SLSKR_URL=http://192.168.15.1:5031 SLSKR_KEY=... \
+# Usage: SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=... SLSKR_URL=http://192.168.15.1:5041 SLSKR_KEY=... \
 #        scripts/slskr-compat-check.sh
 # Optional: SLSKD_WEB_USER/SLSKD_WEB_PASS + SLSKR_WEB_USER/SLSKR_WEB_PASS also compare the password
 # login (POST /api/v0/session, what Octo uses; it only mints a token). Keys are sent as X-API-Key

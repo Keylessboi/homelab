@@ -14,7 +14,7 @@ together (compare with the new release's `SHA256SUMS.txt`, convert with `nix has
 
 ## How the trial is isolated
 - Runs in the `airvpn` namespace like slskd (same `vpnConfinement`, kill switch). Never outside it.
-- Web/API `5031` (slskd `5030`), bound to the namespace address, reached from the host/podman network via the same
+- Web/API `5041` (slskd `5030`), bound to the namespace address, reached from the host/podman network via the same
   DNAT; the LAN is dropped by its own nft guard table (same rule as slskd). Soulseek port `6875` (slskd `6874`),
   outbound only: it is not forwarded at AirVPN. For better peer connectivity the owner forwards a port and adds it to
   `openVPNPorts`.
@@ -53,12 +53,12 @@ trial shares the AirVPN exit IP with slskd, so a ban would hit the real login to
 ## Trial steps
 1. Wait until the RAM-heavy VM is gone, and until the owner is not gaming.
 2. `nixos-rebuild test` first, then `switch`, in the maintenance window.
-3. `systemctl status slskr-trial-secrets slskr`, `journalctl -u slskr`; web UI via the host `http://192.168.15.1:5031`.
-4. Compat check (needs jq): `SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=<slskd key> SLSKR_URL=http://192.168.15.1:5031
+3. `systemctl status slskr-trial-secrets slskr`, `journalctl -u slskr`; web UI via the host `http://192.168.15.1:5041`.
+4. Compat check (needs jq): `SLSKD_URL=http://192.168.15.1:5030 SLSKD_KEY=<slskd key> SLSKR_URL=http://192.168.15.1:5041
    SLSKR_KEY=<slskr key> scripts/slskr-compat-check.sh`. Read-only; prints status codes and key-path differences and ends
    with `HOMELAB_RESULT failed=N`. State-changing endpoints (`POST /searches`, downloads) need phase B.
 5. Compare memory and CPU: `systemctl show -p MemoryCurrent -p CPUUsageNSec slskd slskr` after an hour of idle and after
-   a few searches (phase A has no searches). Check `ip netns exec airvpn ss -tlnp` shows 5031 and 6875 and nothing listens on the host.
+   a few searches (phase A has no searches). Check `ip netns exec airvpn ss -tlnp` shows 5041 and 6875 and nothing listens on the host.
 6. Rollback: set `enable = false`, rebuild. State in `/var/lib/slskr` and `/srv/scratch/slskr-trial` can be deleted.
 
 ## Unverified (checked only against docs and source, never run here)
@@ -72,8 +72,8 @@ users who share nothing), and the Octo/Tubifarry flows. The compat script exists
    still off.
 2. Stop writers, add the shared library to `shareDirs`, let slskr scan it, confirm slskr is logged in with the real
    Soulseek account (stop slskd first: one login at a time).
-3. Point cellarr (Tubifarry) and Octo at `http://<nsAddr>:5031` with the slskr key/web login (`compatHosts` in
+3. Point cellarr (Tubifarry) and Octo at `http://<nsAddr>:5041` with the slskr key/web login (`compatHosts` in
    `modules/apps/lib.nix` maps the old `slskd.downloads.svc.cluster.local` name; change the target port or add an
    alias). Download dir: move to `/tank/media/downloads/soulseek` (`SLSKR_DOWNLOADS_DIR`) so retention and beets keep
-   working; update `scripts/smoke-test.sh` slskd checks and `vpn.nix` ports (6874 forward, 5031).
+   working; update `scripts/smoke-test.sh` slskd checks and `vpn.nix` ports (6874 forward, 5041).
 4. Keep `/srv/apps/slskd` (and the slskd unit, disabled) for rollback until slskr has run cleanly for weeks.
