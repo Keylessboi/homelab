@@ -35,3 +35,10 @@ npm as a prebuilt binary, so `programs.nix-ld` is on.
 ## Turning it off
 `homelab.godmode.enable = false`. `/srv/dev/godmode` and dev's OpenCode files stay (rpool/dev is disposable);
 remote access stays configured in dev's OpenCode files.
+
+## GitHub (`gh`)
+`gh` is installed system-wide and on the God Mode units' PATH. The dev user is logged in with the owner's account
+(`gh auth login --web`, 2026-12-12, default scopes repo, read:org, gist; token in `/srv/dev/home/.config/gh/hosts.yml`,
+0600, never in this repo). `gh auth setup-git` makes git use it for HTTPS pushes. OpenCode is reachable through its relay,
+so this token is exposed to that path: revoke it at GitHub, Settings, Applications if in doubt, or replace it with a
+fine-grained token limited to the repos the agents need. Re-login: `devrun gh auth login --web`.

@@ -41,6 +41,7 @@ let
         diffutils
         bash
         curl
+        gh
         cacert
       ]
     ))

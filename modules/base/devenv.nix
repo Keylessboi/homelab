@@ -183,6 +183,7 @@ in
       path = [ pkgs.coreutils ];
     };
 
-    environment.systemPackages = [ devrun ];
+    # gh: GitHub CLI; dev's login lives in /srv/dev/home/.config/gh (docs/godmode.md).
+    environment.systemPackages = [ devrun pkgs.gh ];
   };
 }
