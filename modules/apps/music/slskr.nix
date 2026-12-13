@@ -222,6 +222,9 @@ in
         SLSKR_RECONNECT = if login then "true" else "false";
         SLSKR_DHT_ENABLED = "false";
         SLSKD_NO_VERSION_CHECK = "true";
+        # slskd's default HTTPS listener (0.0.0.0:5031) is inherited by slskr's slskd-compat layer and
+        # collides with our HTTP bind on 5031 ("failed to bind 0.0.0.0:5031", D-20261213-3). No HTTPS here.
+        SLSKD_NO_HTTPS = "true";
       };
       unitConfig.RequiresMountsFor = [ "/srv/scratch" ];
       serviceConfig = {
