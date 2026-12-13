@@ -210,18 +210,57 @@ def is_transient(unit):
     return _transient[unit]
 
 
+GAMING_STATE = os.environ.get("LW_GAMING_STATE", "/run/homelab-gaming/state.json")
+FROZEN_GRACE = 600         # seconds after the thaw during which while-frozen rules still apply
+FROZEN_RULES = []          # (unit, regex) from "while-frozen:<unit> REGEX" lines in the ignore file
+
+
 def load_ignore():
     rx = []
+    del FROZEN_RULES[:]
     if IGNORE_FILE and os.path.exists(IGNORE_FILE):
         for ln in open(IGNORE_FILE):
             ln = ln.rstrip("\n")
             if not ln.strip() or ln.lstrip().startswith("#"):
                 continue
+            unit = None
+            if ln.startswith("while-frozen:"):
+                unit, _, ln = ln[len("while-frozen:"):].partition(" ")
             try:
-                rx.append(re.compile(ln))
+                r = re.compile(ln)
             except re.error as ex:
                 log("bad ignore regex %r: %s" % (ln, ex))
+                continue
+            if unit:
+                FROZEN_RULES.append((unit, r))
+            else:
+                rx.append(r)
     return rx
+
+
+def frozen_windows():
+    """{unit: (start, end)} in epoch seconds: units gaming mode froze, now or in the last session."""
+    try:
+        st = json.load(open(GAMING_STATE))
+    except (OSError, ValueError):
+        return {}
+    since = st.get("since")
+    if not since:
+        return {}
+    if st.get("active"):
+        return {u: (since, float("inf")) for u in st.get("frozen", [])}
+    if st.get("ended"):
+        return {u: (since, st["ended"] + FROZEN_GRACE) for u in st.get("was_frozen", [])}
+    return {}
+
+
+def frozen_ignored(windows, line, ts):
+    """True if a while-frozen rule matches and its unit was frozen at the entry's time."""
+    for unit, r in FROZEN_RULES:
+        w = windows.get(unit) or windows.get(unit + ".service")
+        if w and w[0] <= ts <= w[1] and r.search(line):
+            return True
+    return False
 
 
 def run(cmd, **kw):
@@ -268,6 +307,7 @@ def tail_cursor():
 def scan(cursor, since, ignore, stats):
     hits = {}          # fp -> issue
     stopped = stopped_disks()
+    windows = frozen_windows() if FROZEN_RULES else {}
     last = cursor
     for e in read_journal(cursor, since):
         if "__ERROR__" in e:
@@ -315,6 +355,11 @@ def scan(cursor, since, ignore, stats):
         if any(r.search(name + ": " + text) for r in ignore):
             stats["ignored"] += 1
             continue
+        if FROZEN_RULES:
+            ts = int(e.get("__REALTIME_TIMESTAMP") or 0) / 1e6
+            if frozen_ignored(windows, name + ": " + text, ts):
+                stats["ignored"] += 1
+                continue
         fp = fingerprint(name, normalize(text))
         h = hits.setdefault(fp, {"fp": fp, "unit": name, "kind": "log", "title": normalize(text)[:120],
                                  "count": 0, "samples": [], "ts": e.get("__REALTIME_TIMESTAMP")})

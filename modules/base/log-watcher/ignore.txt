@@ -3,6 +3,7 @@
 # Add a line only when you know the message is harmless noise, with the reason in a comment.
 # Per-host additions without editing this file: homelab.logWatcher.ignore (Nix option).
 # Test a change: sudo homelab-log-watcher --dry-run --since -3h
+# "while-frozen:<unit> REGEX": ignored only while gaming mode has <unit> frozen (and 10 min after the thaw).
 
 # Caddy logs every proxied request that fails (upstream restarting, scanners hitting a host) at
 # level error. A really dead upstream shows up as a failed unit or restart loop instead.
@@ -44,6 +45,11 @@
 # The aborted worker also leaves a core dump (gunicorn wrapper, uid 992 = immich). A real ML crash
 # still shows as a failed or restarting immich-machine-learning.service.
 ^systemd-coredump@[^:]*: Process \d+ \(\.gunicorn-wrapp\) of user 992 dumped core
+# While it is frozen, immich-server's ML jobs (smart search, faces, OCR) for new uploads time out
+# ("failed for all URLs"). Ignored only while gaming mode has it frozen and 10 min after the thaw
+# ("while-frozen:<unit> REGEX", watcher.py); outside that an unreachable ML service is still reported.
+# The skipped assets are picked up by Immich's "missing" jobs (Administration > Jobs).
+while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning request .* failed for all URLs
 
 # CrowdSec starts before Caddy has created a new vhost's access log; it retries by itself.
 ^crowdsec\.service: .*Error setting up tail for file /var/log/caddy/access-

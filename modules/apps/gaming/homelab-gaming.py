@@ -175,7 +175,11 @@ def leave():
                 f.write(str(st["arc_orig"]))
         except Exception as e:
             print(f"arc restore: {e}", file=sys.stderr)
-    save_state({"active": False})
+    # Keep when the session ran and what was frozen: the log watcher ignores errors that a
+    # frozen unit causes elsewhere (homelab-log-watcher "while-frozen:" rules) up to a grace
+    # period after the thaw.
+    save_state({"active": False, "since": st.get("since"), "ended": int(time.time()),
+                "was_frozen": st.get("frozen", [])})
     print("gaming mode off")
 
 

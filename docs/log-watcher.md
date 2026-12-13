@@ -32,7 +32,9 @@ Per run, state in `/var/lib/homelab-log-watcher/state.json` (journal cursor, fin
   `/run/homelab-spindown/stopped` (written by `homelab-spindown-idle` for the disks it stopped on purpose) are ignored.
 - **Ignore list**: `modules/base/log-watcher/ignore.txt` (regexes searched in `<unit>: <message>`, each
   with its reason) plus `homelab.logWatcher.ignore`. Seeded from the real journal of the cutover
-  week; normal operation yields no issues.
+  week; normal operation yields no issues. A line `while-frozen:<unit> REGEX` applies only while gaming
+  mode has `<unit>` frozen and up to 10 min after the thaw (read from `/run/homelab-gaming/state.json`),
+  for errors the freeze causes in other services (immich-server's ML jobs).
 - Sample lines are redacted (passwords, tokens, keys, long opaque strings, URL credentials).
 - First run only records the journal tail (no backlog flood). Cost of a run: about 0.3 s CPU for
   20k entries (`Nice 15`, idle IO and CPU class, `MemoryMax 128M`, `--after-cursor`, at most 20000 entries).
