@@ -34,7 +34,10 @@ let
     keep_days = cfg.keepDays; window_h = cfg.windowHours; min_hours = cfg.minHours;
     min_growth_mib = cfg.minGrowthMiB; min_growth_pct = cfg.minGrowthPercent;
     min_tau = cfg.minMonotone; min_r2 = cfg.minLinearity; max_step_share = cfg.maxStepShare;
-    ignore = cfg.ignoreUnits; diag_days = cfg.diagnoseEveryDays; diag_per_day = d.maxPerDay;
+    ignore = cfg.ignoreUnits;
+    big_ignore = lib.optionalString (cfg.bigUnits != [ ])
+      "^(${lib.concatMapStringsSep "|" lib.escapeRegex cfg.bigUnits})$";
+    diag_days = cfg.diagnoseEveryDays; diag_per_day = d.maxPerDay;
     auto_post = cfg.autoPost.enable; auto_post_days = cfg.autoPost.daysPerApp;
     never_repo = "Keylessboi/homelab";
   };
@@ -88,6 +91,14 @@ in
       type = lib.types.str;
       default = "^(homelab-.*|user@.*|.*-trial.*|.*-test.*|lw-test.*|run-.*)\\.service$";
       description = "Python regex of units the detector never flags (generic: this host's own jobs and transient experiments; add real exceptions here, with a reason).";
+    };
+    bigUnits = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Unit names that are big by design: never flagged `oversize` (growth and OOM checks still apply). Each
+        module adds its own unit with a reason, e.g. a unit whose cgroup hosts a variable number of worker processes.
+      '';
     };
     diagnoseEveryDays = lib.mkOption { type = lib.types.int; default = 7; description = "At most one diagnosis per unit in this many days."; };
     tokenSecret = lib.mkOption {

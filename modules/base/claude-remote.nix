@@ -16,6 +16,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Big by design: the cgroup holds the bridge (~90 MiB) plus every session it spawns (~100-350 MiB each),
+    # their MCP servers and tool subprocesses, so it scales with the number of open sessions (leakdiag
+    # 2026-12-13: 3 sessions + 1 MCP server = ~900 MiB anon, flat over 6 h). Growth and OOM checks still apply.
+    homelab.leakwatch.bigUnits = [ "claude-remote-control.service" ];
     systemd.services.claude-remote-control = {
       description = "Claude Code Remote Control (claude.ai/code -> this server)";
       wantedBy = [ "multi-user.target" ];
