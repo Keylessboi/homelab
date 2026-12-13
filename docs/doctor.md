@@ -25,12 +25,14 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 ## D-20261213-4 Caddy reload failed for the Rauthy trial sites
 - Status: fixed
 - First seen: 2026-12-13
-- Symptom: deploy rolled back with "Failed to reload caddy.service"; Caddy kept the old config (public sites up).
-- Root cause: the default per-site access log name is derived from the site address; for `http://localhost:PORT`
-  it contains `http:` and Caddy could not open it ("permission denied"), so the whole new config was rejected.
-- Fix: explicit log file names for both loopback trial sites (modules/apps/rauthy-trial.nix).
-- Prevention: TODO: validate the built Caddyfile with `caddy validate` AND a log-path check in CI or before switch
-  (validate alone passed; the failure is at runtime when opening log files).
+- Symptom: two deploys rolled back with "Failed to reload caddy.service" (opening a site's access log: permission
+  denied); Caddy kept the old config, public sites stayed up.
+- Root cause: the agent ran `sudo caddy validate` on the new Caddyfiles to check them. Validation opens the log
+  writers, so it created the new sites' log files empty, owned by root with mode 0600; the caddy user could then not
+  open them on reload. (Renaming the logs did not help because the second validation recreated them as root.)
+- Fix: removed the empty root-owned files; explicit log names for the loopback trial sites kept (756e571).
+- Prevention: validate Caddyfiles as the caddy user (`sudo -u caddy caddy validate ...`) or with `caddy adapt`
+  (no log writers), never as root. TODO: a smoke check that no file in /var/log/caddy is owned by root.
 - Related: docs/rauthy-trial.md
 
 ## D-20261213-3 slskr trial failed to start; every GitOps deploy rolled back
