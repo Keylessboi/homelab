@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261214-1 Leakwatch flagged Authentik server as oversize
+- Status: fixed
+- First seen: 2026-12-14
+- Symptom: leakwatch flagged the Authentik server container as `oversize` (median about 645 MiB anon over 5.5 h, threshold 512 MiB).
+- Root cause: not a leak. The server runs gunicorn with `preload_app` and the default 2 web workers; master and each worker hold about 170-180 MiB private plus shared copy-on-write pages, about 700 MiB total with the Go server. Earlier runs plateaued at 370-490 MiB and fell back when workers were recycled by `max_requests` (1000).
+- Fix: `podman-authentik-server.service` added to `homelab.leakwatch.bigUnits` (size rule only; growth and OOM rules still apply). Optional saving of about 200 MiB: `AUTHENTIK_WEB__WORKERS=1` (owner decision, auth service).
+- Prevention: the growth rule still catches a real leak in this unit.
+- Related: `docs/leakwatch.md`
+
 ## D-20261213-6 Smoke test called a fail-closed Authentik outage a "header trust problem"
 - Status: mitigated (message fixed; the outage itself is owner-driven and still open)
 - First seen: 2026-12-13

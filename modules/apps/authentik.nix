@@ -93,6 +93,12 @@ in
   systemd.services.podman-authentik-server = unitCommon;
   systemd.services.podman-authentik-worker = unitCommon;
 
+  # Big by design (D-20261214-1): gunicorn with preload_app plus 2 web workers (authentik defaults
+  # web.workers=2, threads=4, max_requests=1000) holds about 250 MiB anon per process, ~650-700 MiB in
+  # total, and the workers are recycled by max_requests, so it is not a leak. Exempt from the leakwatch
+  # size rule only; growth and OOM checks still apply.
+  homelab.leakwatch.bigUnits = [ "podman-authentik-server.service" ];
+
   systemd.tmpfiles.settings."10-authentik" = lib.genAttrs [
     "/srv/apps/authentik"
     "/srv/apps/authentik/media"
