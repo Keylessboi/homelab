@@ -22,6 +22,22 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261213-6 Smoke test called a fail-closed Authentik outage a "header trust problem"
+- Status: mitigated (message fixed; the outage itself is owner-driven and still open)
+- First seen: 2026-12-13
+- Symptom: smoke FAIL `auth.dash.spoof`: "forged X-Authentik-Username got HTTP 502 (header trust problem)". Every
+  forward-auth host answered 502 with and without forged headers.
+- Root cause: Authentik was not running. At 17:09 a God Mode (`dev` user) session stopped about 28 services
+  (Authentik, Vaultwarden, Immich, Navidrome, notesnook, downloaders, dashboard, systemd-oomd) to free RAM for a game
+  experiment and wrote `/srv/dev/wolf/maintenance-restore.sh` to bring them back. Caddy's forward_auth then fails
+  closed (502), which is safe. Headers were never trusted. The check printed "header trust" for any non-3xx/401 code.
+- Fix: `auth.<host>` and `auth.<host>.spoof` now report a 5xx as "Authentik unreachable, forward auth fails
+  closed" with the Authentik unit state. Services were NOT restarted by the auto-fix because the stop was the
+  owner's session's deliberate choice and its run was still going.
+- Prevention: the clearer detail points straight at the stopped unit. Open: sessions that stop core services
+  should restore them at the end or say so where the owner can see it.
+- Related: complaint 20261213-225648-2dff
+
 ## D-20261213-5 Rauthy trial container panics at startup
 - Status: fixed
 - First seen: 2026-12-13

@@ -525,9 +525,12 @@ sec_network() {
     code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/" 2>/dev/null); l=$(loc)
     if [[ $code =~ ^30[1237]$ && ( $l == *authentik* || $l == *outpost.goauthentik.io* ) ]]; then pass "auth.$h" "unauthenticated / -> $code to Authentik"
     elif [[ $code == 401 ]]; then pass "auth.$h" "unauthenticated / -> 401 (forward auth blocks)"
+    elif [[ $code =~ ^5 ]]; then fail "auth.$h" "unauthenticated GET / returned $code: forward auth fails closed, Authentik unreachable (podman-authentik-server: $(systemctl is-active podman-authentik-server 2>/dev/null))"
     else fail "auth.$h" "unauthenticated GET / returned $code (location: ${l:-none}); forward auth is NOT protecting this host"; fi
     code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" -H 'X-Authentik-Username: admin' -H 'Remote-User: admin' "https://$host/" 2>/dev/null)
-    [[ $code =~ ^(30[1237]|401)$ ]] && pass "auth.$h.spoof" "forged identity headers do not bypass forward auth ($code)" || fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code (header trust problem)"
+    if [[ $code =~ ^(30[1237]|401)$ ]]; then pass "auth.$h.spoof" "forged identity headers do not bypass forward auth ($code)"
+    elif [[ $code =~ ^5 ]]; then fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code: Authentik unreachable, forward auth fails closed (not a header trust problem; podman-authentik-server: $(systemctl is-active podman-authentik-server 2>/dev/null))"
+    else fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code (header trust problem)"; fi
     code=$(curl -sS -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/outpost.goauthentik.io/ping" 2>/dev/null)
     [[ $code == 204 || $code == 200 ]] && pass "auth.$h.outpost" "/outpost.goauthentik.io reachable unauthenticated ($code)" || warn "auth.$h.outpost" "outpost endpoint returned $code"
   done
