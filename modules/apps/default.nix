@@ -68,6 +68,9 @@ in
 
     # PoC, owner request 2026-12-13, loopback only (docs/rauthy-trial.md).
     homelab.rauthyTrial.enable = true;
+    # Rauthy at id.<domain> (owner decisions 2026-12-15, docs/authentik-replacement.md section 8). The dataset
+    # rpool/apps/rauthy must exist before this deploys (zfs create, runbook step 0).
+    homelab.rauthy.enable = true;
 
     # slskr: trial, owner request 2026-12-13; turn off after the evaluation. Soulseek login with ONE
     # owner-approved trial username (not a random one; the owner accepts the account risk). The

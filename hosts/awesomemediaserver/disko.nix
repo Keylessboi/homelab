@@ -106,6 +106,10 @@ in
           mountpoint = "/srv/apps";
           options.recordsize = "16K";
         };
+        "apps/rauthy" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/rauthy";
+        };
         "apps/immich-cache" = {
           type = "zfs_fs";
           mountpoint = "/srv/apps/immich-cache";
