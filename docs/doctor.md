@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-7 Harmless app noise (Navidrome client disconnects, Wolf teardown, bun stop crash) filed as issues
+- Status: fixed
+- First seen: 2026-12-11
+- Symptom: issues and push notifications for Navidrome "Error sending transcoded file ... broken pipe", "already
+  scanning", "Error retrieving albums ... context canceled", Wolf EGL BAD_DISPLAY / "future has already been
+  retrieved" at stream end, and core dumps of bun (notesnook-monograph) while it is stopped.
+- Root cause: client disconnects and teardown paths logged at level error; bun segfaults on SIGTERM (upstream).
+  None of them affect the service (verified: no restarts, services working, one-offs at stream end or deploys).
+- Fix: precise ignore rules with reasons in modules/base/log-watcher/ignore.txt (tested against sample lines and
+  against non-matching failures).
+- Prevention: a dead service still shows as a failed or restarting unit, which is not ignored.
+- Related: owner request 2026-12-15 "harmless noise should not notify me"; docs/log-watcher.md
+
 ## D-20261215-21 Smoke test findings: sg_turs missing in the scheduled run, dash without rate limit, seed-apply wording
 - Status: fixed
 - First seen: 2026-12-11

@@ -122,3 +122,19 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # comes without a unit, so it needs a rule. At the dev.slice MemoryMax the kernel kills the biggest process of
 # the sandbox (commit afda8c0, docs/devenv.md); no homelab service runs qemu, so only that binary is matched.
 ^kernel: Memory cgroup out of memory: Killed process \d+ \(\.qemu-system-
+
+# Navidrome client behaviour (D-20261215-7): a player closes the connection mid-stream (skip, seek, app
+# closed) so the transcoder's write fails; a scan is requested while one runs; a client abandons a page
+# request. Navidrome itself keeps working; a dead Navidrome shows as a failed/restarting navidrome.service.
+^navidrome\.service: .*level=error msg="Error sending transcoded file" error="write tcp [^"]*: (write: broken pipe|write: connection reset by peer)"
+^navidrome\.service: .*level=error msg="Error scanning" error="already scanning"
+^navidrome\.service: .*level=error msg="Error retrieving albums" error="context canceled"
+# Wolf tears a session down: smithay's EGL terminate on a display already gone, and an upstream C++
+# promise double-get in the teardown path. One-offs at stream end; a broken Wolf shows as a failed or
+# restarting podman-wolf.service (D-20261215-7).
+^podman-wolf\.service: .*smithay::backend::egl::ffi: \[EGL\] \S+ \(BAD_DISPLAY\) eglTerminate
+^podman-wolf\.service: .*ERROR \| Unhandled exception: The future has already been retrieved from the promise or packaged_task
+# notesnook-monograph (bun, uid 1000 in the container) segfaults only while systemd stops it (upstream bun
+# shutdown crash); the stop itself now counts as success (D-20261215-4). A crash while running restarts
+# the unit and is reported as a restart loop (D-20261215-7).
+^systemd-coredump@[^:]*: Process \d+ \(bun\) of user 1000 dumped core
