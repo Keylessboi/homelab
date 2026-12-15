@@ -22,6 +22,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-5 SFTPGo logged an error on every Authentik restart
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: sftpgo.service logged `could not start HTTP server: oidc: unable to initialize provider ... 502/503` after
+  each deploy or nightly image update, the log watcher filed an issue each time, then SFTPGo came up on its retry.
+- Root cause: D-20261212-1 made SFTPGo retry, but each failed attempt still logs an error and exits; Authentik is
+  restarted by the same switch, so the first attempts always hit 502/503.
+- Fix: `ExecStartPre` waits (quietly, up to 10 min) for Authentik's OIDC discovery document before SFTPGo starts;
+  after the timeout it starts anyway and the existing `Restart=on-failure` still applies (modules/apps/files.nix).
+- Prevention: the unit only reports a failure when Authentik stays down for more than 10 minutes.
+- Related: D-20261212-1
+
 ## D-20261215-4 Containers killed on every stop were filed as "unit entered failed state"
 - Status: fixed
 - First seen: 2026-12-12

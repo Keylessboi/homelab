@@ -7,9 +7,19 @@
 # preferred_username claim to EXISTING SFTPGo users (they keep their home directories); SFTPGo creates no
 # user on first OIDC login (no pre-login hook) and, without role_field, OIDC never yields an admin.
 # Create the users in the web admin (https://files.<domain>/web/admin) with the Authentik usernames.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   domain = config.homelab.apps.domain;
+  # Wait (quietly, up to 10 min) until Authentik answers the OIDC discovery, so SFTPGo does not log a
+  # "could not start HTTP server" error on every Authentik restart (nightly image updates). Then start anyway.
+  waitOidc = pkgs.writeShellScript "sftpgo-wait-oidc" ''
+    for _ in $(${pkgs.coreutils}/bin/seq 1 120); do
+      ${pkgs.curl}/bin/curl -fsS -o /dev/null --max-time 5 \
+        "https://authentik.${domain}/application/o/files/.well-known/openid-configuration" && exit 0
+      ${pkgs.coreutils}/bin/sleep 5
+    done
+    exit 0
+  '';
 in
 {
   # sftpgo's nixpkgs license is marked unfreeRedistributable; allow only it.
@@ -66,6 +76,8 @@ in
     serviceConfig = {
       Restart = "on-failure";
       RestartSec = 20;
+      ExecStartPre = "${waitOidc}";
+      TimeoutStartSec = 720;
     };
   };
 
