@@ -22,6 +22,20 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-9 Octo found nothing outside the library: Last.fm rejects the key, Deezer fallback never used
+- Status: mitigated
+- First seen: 2026-12-13
+- Symptom: Octo search returned only library songs ("External search ... -> 0 placeholder songs"); a song that
+  exists on Deezer could not be found.
+- Root cause: Last.fm answers every call with 403 (error 33, key owner needs Pro). Octo treats a fast error as an
+  answer with no songs and only falls back to Deezer's search when Last.fm is slow (SEARCH_LASTFM_WAIT_MS, default
+  1000 ms).
+- Fix: Octo setting `Subsonic.SearchLastFmWaitMs = 1` in /srv/apps/octo/config/settings.json (hot-reloaded, no
+  restart; settings.json outranks the environment). Searches now take their outside songs from Deezer.
+- Prevention: none yet; Last.fm radio/discovery stay broken until the key is replaced or Last.fm is dropped
+  (owner decision, complaint 20261213-032222-aac2). If the settings file is reset, set the key again.
+- Related: docs/doctor.md D-20261215 entries; Octo README "Configuration sources"
+
 ## D-20261215-7 Harmless app noise (Navidrome client disconnects, Wolf teardown, bun stop crash) filed as issues
 - Status: fixed
 - First seen: 2026-12-11
