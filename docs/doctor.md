@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-61 Authentik memory footprint: Rauthy production module prepared (disabled)
+- Status: open (module written, not deployed; closes when the first app runs on Rauthy)
+- First seen: 2026-12-12
+- Symptom: Authentik (server + worker) holds about 0.5 GiB RSS and more with swap on a host that has little free memory.
+- Root cause: heavy Python stack by design (D-20261214-1); the owner decided on 2026-12-15 to replace it with Rauthy.
+- Fix: `modules/apps/rauthy.nix` (option `homelab.rauthy.enable`, default false, declares nothing while off): container,
+  Hiqlite on `rpool/apps/rauthy` (covered by the recursive sanoid and syncoid jobs), vhost `id.<domain>` without forward
+  auth but with CrowdSec log and rate limit, sops keys under `rauthy/` (names in `secrets/README.md`), smoke checks
+  `rauthy.*` (SKIP while disabled), cutover runbook in `docs/authentik-replacement.md` section 8. Evaluated with the option
+  false and true; the assertion refuses to enable it without the dataset in `disko.nix`.
+- Prevention: the runbook order (dataset, sops keys, enable, passkey by the owner, then one app) and the smoke checks.
+- Related: D-20261215-60, D-20261213-5, docs/authentik-replacement.md, docs/rauthy-trial.md
+
 ## D-20261215-60 Rauthy trial verification script: 8 FAIL although the trial was healthy
 - Status: fixed
 - First seen: 2026-12-15

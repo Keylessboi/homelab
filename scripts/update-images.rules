@@ -8,7 +8,7 @@ docker\.io/streetwriters/        hold         # Notesnook images are digest-only
 docker\.io/angrido/              hold         # digest-only pin
 docker\.io/library/mongo         patch-only   # database: a new minor means a new feature compatibility version
 docker\.io/dxflrs/garage         patch-only   # object store: layout/format changes between minors
-ghcr\.io/sebadob/rauthy         patch-only   # 0.x identity provider (loopback trial): config changes per minor, the owner reads the changelog
+ghcr\.io/sebadob/rauthy         patch-only   # 0.x identity provider (trial and production): config changes per minor, the owner reads the changelog
 ghcr\.io/goauthentik/server      patch-only   # calendar versions: a new month is a migration, the owner reads the release notes
 docker\.io/library/python        patch-only   # runtime of helper scripts: a new minor is a language upgrade
 ghcr\.io/games-on-whales/        hold         # Wolf and the images it launches must stay a tested set; a stream cannot be smoke-tested

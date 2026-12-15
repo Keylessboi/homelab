@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,parity]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,rauthy,parity]
 #                              [--report PATH] [--no-color] [--scheduled] [--results PATH] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -41,7 +41,7 @@ LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
 GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
-LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447"
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
 STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
 AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite users (forward auth)
@@ -1072,6 +1072,53 @@ sec_rea() {
     pass rea.ghidra "rea doctor: ghidra provider available"
   else warn rea.ghidra "rea doctor --json (60 s limit) does not report the ghidra provider as available (output ${#out} bytes; run 'rea doctor' by hand, check GHIDRA_INSTALL_DIR/JAVA_HOME in the wrapper)"; fi
 }
+sec_rauthy() {
+  hdr "Rauthy identity provider (modules/apps/rauthy.nix, docs/authentik-replacement.md)"
+  if ! systemctl cat podman-rauthy.service >/dev/null 2>&1; then skip rauthy.enabled "off by design: homelab.rauthy is not enabled (no podman-rauthy.service)"; return; fi
+  local RA=http://127.0.0.1:18450 host=id.$DOMAIN code s st rc n a d cert disc iss
+  s=$(systemctl is-active podman-rauthy 2>/dev/null); read -r st rc <<<"$(cstate rauthy)"
+  if [[ $s == active && $st == running ]]; then (( ${rc:-0} > 5 )) && warn rauthy.ctr "running but restarted $rc times" || pass rauthy.ctr "running (restarts: ${rc:-0})"
+  else fail rauthy.ctr "unit $s, container ${st:-missing} (journalctl -u podman-rauthy)"; fi
+  code=$(hc "$B" "$RA/auth/v1/health"); [[ $code == 200 ]] && pass rauthy.health "/auth/v1/health 200" || fail rauthy.health "HTTP $code (database or raft not up?)"
+  code=$(hc "$B" "$RA/auth/v1/ready"); [[ $code == 200 ]] && pass rauthy.ready "/auth/v1/ready 200" || warn rauthy.ready "HTTP $code"
+  # discovery through the public name (Caddy, TLS, resolved locally): the issuer must be the public URL, because every
+  # client compares it byte for byte (go-oidc: with the trailing slash).
+  disc=$TMP/rauthy-disc
+  code=$(HC_TIMEOUT=15 hc "$disc" "https://$host/auth/v1/.well-known/openid-configuration" "" --resolve "$host:443:127.0.0.1")
+  iss=$(jq -r '.issuer // empty' "$disc" 2>/dev/null)
+  if [[ $code == 200 && $iss == "https://$host/auth/v1/" ]]; then pass rauthy.discovery "issuer $iss"
+  elif [[ $code == 200 ]]; then fail rauthy.discovery "issuer '$iss' is not https://$host/auth/v1/ (PUB_URL / PROXY_MODE)"
+  else fail rauthy.discovery "HTTP $code from https://$host/auth/v1/.well-known/openid-configuration"; fi
+  code=$(HC_TIMEOUT=15 hc "$B" "https://$host/auth/v1/oidc/certs" "" --resolve "$host:443:127.0.0.1")
+  jq -e 'any(.keys[]?; .alg == "RS256")' "$B" >/dev/null 2>&1 && pass rauthy.jwks "signing keys published incl. RS256 (HTTP $code)" || fail rauthy.jwks "no RS256 key in the JWKS (HTTP $code); SFTPGo and Immich verify RS256"
+  # certificate: valid for 14+ days, not a staging / local CA
+  if have openssl; then
+    cert=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$host" 2>/dev/null | openssl x509 -noout -issuer -checkend $((14*86400)) 2>/dev/null)
+    if [[ -z $cert ]]; then fail rauthy.cert "no certificate served for $host (ACME failed? journalctl -u caddy, DNS for $host)"
+    elif grep -q 'will expire' <<<"$cert"; then warn rauthy.cert "certificate for $host expires within 14 days"
+    elif grep -qiE 'staging|fake|caddy local' <<<"$cert"; then warn rauthy.cert "non-production issuer for $host"
+    else pass rauthy.cert "valid production certificate, more than 14 days left"; fi
+  fi
+  # the IdP must not sit behind forward auth, and its vhost must carry the rate limit
+  code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/auth/v1/health" 2>/dev/null)
+  [[ $code == 200 ]] && pass rauthy.open "$host answers without a forward-auth redirect" || fail rauthy.open "unauthenticated GET /auth/v1/health -> $code (the IdP must not be behind forward auth)"
+  [[ -s $TMP/caddy.json ]] || curl -s -o "$TMP/caddy.json" --max-time 5 http://127.0.0.1:2019/config/ 2>/dev/null
+  if [[ -s $TMP/caddy.json ]]; then
+    n=$(jq --arg h "$host" '[.apps.http.servers[]?.routes[]? | select(any(.match[]?.host[]?; . == $h)) | .. | objects | select(.handler?=="rate_limit")] | length' "$TMP/caddy.json" 2>/dev/null)
+    (( ${n:-0} > 0 )) && pass rauthy.ratelimit "rate_limit handler on the $host vhost" || fail rauthy.ratelimit "no rate_limit handler on the $host vhost"
+  else warn rauthy.ratelimit "TODO: Caddy admin API config not read; cannot check the rate limit"; fi
+  [[ -s /var/log/caddy/access-$host.log ]] && pass rauthy.log "CrowdSec access log for $host present" || warn rauthy.log "no non-empty /var/log/caddy/access-$host.log yet (no traffic?)"
+  # data on its own dataset, replicated
+  [[ $(findmnt -n -o SOURCE /srv/apps/rauthy 2>/dev/null) == rpool/apps/rauthy ]] && pass rauthy.dataset "/srv/apps/rauthy is the dataset rpool/apps/rauthy" || fail rauthy.dataset "/srv/apps/rauthy is not mounted from rpool/apps/rauthy (the data would sit on the root dataset)"
+  a=$(snap_age rpool/apps/rauthy); [[ -z $a ]] && fail rauthy.snap "no snapshots of rpool/apps/rauthy (sanoid)" || { (( a > 7200 )) && warn rauthy.snap "newest snapshot $(human_age $a) old" || pass rauthy.snap "newest snapshot $(human_age $a) old"; }
+  a=$(snap_age tank/replicas/rpool/apps/rauthy); [[ -z $a ]] && fail rauthy.replica "no replicated snapshot (syncoid)" || { (( a > 10800 )) && warn rauthy.replica "newest replicated snapshot $(human_age $a) old" || pass rauthy.replica "newest replicated snapshot $(human_age $a) old"; }
+  # Rauthy's own nightly Hiqlite backup (02:30) inside the dataset
+  d=$(find /srv/apps/rauthy/data/state_machine/backups -name 'backup_node_*' -mtime -2 2>/dev/null | wc -l)
+  (( d > 0 )) && pass rauthy.backup "$d Hiqlite backup file(s) from the last 2 days" || warn rauthy.backup "no Hiqlite backup younger than 2 days in /srv/apps/rauthy/data/state_machine/backups (nightly 02:30; new instance?)"
+  # mail: Rauthy logs a warning when the relay cannot be used
+  n=$(journalctl -u podman-rauthy --since -24h --no-pager 2>/dev/null | grep -ciE 'smtp.*(error|fail|refused)|cannot send out any E-Mails')
+  (( ${n:-0} == 0 )) && pass rauthy.smtp "no SMTP errors in the last 24 h" || warn rauthy.smtp "$n SMTP error line(s) in the last 24 h (journalctl -u podman-rauthy; relay credentials reused from Vaultwarden)"
+}
 sec_parity() {
   hdr "Migration parity: SSO and config outside the databases (docs/migration-data-map.md)"
   local code u cfg v cs=cscli csc=()
@@ -1162,7 +1209,14 @@ PYEOF
   local sfc; sfc=$(systemctl show -p Environment sftpgo 2>/dev/null | grep -oE 'SFTPGO_CONFIG_FILE=[^ "]+' | cut -d= -f2)
   [[ -n $sfc ]] && grep -q 'config_url' "$sfc" 2>/dev/null && pass sftpgo.sso "OIDC configured in SFTPGo" || fail sftpgo.sso "no OIDC in SFTPGo's config (files.nix; the old Nextcloud logged in through Authentik)"
   code=$(hc "$B" "http://127.0.0.1:8090/web/client/oidclogin" "" -D "$TMP/h"); u=$(loc)
-  if [[ $code =~ ^30[1278]$ && $u == $AKH* ]]; then authz_flow sftpgo.sso-start "$u"; else fail sftpgo.sso-start.url "oidclogin HTTP $code, location '$(sed -E 's/\?.*//' <<<"$u")'"; fi
+  if [[ $code =~ ^30[1278]$ && $u == $AKH* ]]; then authz_flow sftpgo.sso-start "$u"
+  elif [[ $code =~ ^30[1278]$ && $u == "https://id.$DOMAIN/auth/v1/oidc/authorize"* ]]; then
+    # Rauthy (docs/authentik-replacement.md): the authorize URL must lead to the login page, not to an error
+    code=$(HC_TIMEOUT=15 hc "$B" "$u" "" --resolve "id.$DOMAIN:443:127.0.0.1" -D "$TMP/h")
+    [[ $code =~ ^(200|30[1278])$ ]] && ! grep -qiE 'redirect.?uri|invalid.?client|unknown client' "$B" 2>/dev/null \
+      && pass sftpgo.sso-start.flow "authorize -> Rauthy login (HTTP $code, no client or redirect-URI error)" \
+      || fail sftpgo.sso-start.flow "Rauthy authorize returned HTTP $code (client 'files' or its redirect URI wrong?)"
+  else fail sftpgo.sso-start.url "oidclogin HTTP $code, location '$(sed -E 's/\?.*//' <<<"$u")'"; fi
 
   # ---- CrowdSec: scenarios and whitelist that were custom on the old cluster
   v=$("${csc[@]}" scenarios list -o raw 2>/dev/null)
@@ -1182,6 +1236,7 @@ want timers && sec_timers
 want backup && sec_backup
 want gaming && sec_gaming
 want rea    && sec_rea
+want rauthy && sec_rauthy
 want parity && sec_parity
 
 printf '\n'; c 1; printf 'Summary: '; c 0

@@ -1,7 +1,7 @@
 # Replacing Authentik with a lighter identity provider (research and plan)
 
-Status: PLAN ONLY (2026-12-12). Nothing in this document has been built or deployed. Owner decision of
-2026-12-12: Authentik (server + worker containers, about 1 GB RAM plus swap) is to be replaced by a lighter,
+Status: PLAN (2026-12-12); decisions D1 to D7 answered 2026-12-15 (replace Authentik with Rauthy); module `modules/apps/rauthy.nix` prepared and disabled, runbook in section 8. No app has been switched yet. Sections 1 to 7 are the original plan.
+Owner decision 2026-12-12: Authentik (server + worker containers, about 1 GB RAM plus swap) is to be replaced by a lighter,
 preferably Rust, identity provider. Candidates: Rauthy and Kanidm; Pocket-ID (Go) only as a comparison.
 
 ## 1. Inventory: everything that depends on Authentik
@@ -233,3 +233,138 @@ quick security updates.
 3. TOTP support in Rauthy and the groups header separator are unverified; Vaultwarden SSO re-linking and Immich
    account linking by email after the `sub` change must be tested on copies.
 4. D1 (new hostname, DNS) is required before any parallel run is exposed.
+
+## 8. Cutover runbook (owner approved 2026-12-15)
+
+Owner decisions of 2026-12-15: replace Authentik with Rauthy (D7). D1 `id.sandstorm.chat` (wildcard DNS exists, certificate
+by Caddy ACME). D2 passkey RP ID `sandstorm.chat`. D3 embedded Hiqlite on its own dataset `rpool/apps/rauthy`. D4 the only
+user is the owner (one admin account, nothing imported). D5 Authentik stays stopped 14 days after the last cutover, its dump
+is kept 90 days. D6 the SMTP relay of Vaultwarden is reused. The module is `modules/apps/rauthy.nix`, option
+`homelab.rauthy.enable` (default false: nothing is declared while it is off). Checks: `scripts/smoke-test.sh --only rauthy`
+(SKIP while disabled). The trial (`docs/rauthy-trial.md`) is independent and stays until Authentik is gone.
+
+First app: files (SFTPGo, step 1 of the table in section 4: lowest risk, nothing else depends on it, WebDAV uses its own
+credentials and is unaffected). All other apps stay on Authentik. Everything below is done by the lead in the maintenance
+window (`homelab-maintenance-window`, not while gaming), commit by commit, `nixos-rebuild test` before `switch`.
+
+### What the module does (reference)
+
+Container `rauthy` (same image pin and `patch-only` rule as the trial) on the host network, HTTP on `127.0.0.1:18450`, Hiqlite
+raft/api on `18451`/`18452` (loopback), data `/srv/apps/rauthy/data` (user 10001, mode 0700). Caddy vhost `id.<domain>`: no forward
+auth, access log `access-id.<domain>.log` (0640, parsed by CrowdSec), the shared rate limit (200 per 2 s per client IP).
+`PUB_URL=id.<domain>`, `PROXY_MODE=true`, `RP_ID=<domain>`, `RP_ORIGIN=https://id.<domain>:443`, `OPEN_USER_REG=false`.
+`clients.json` (declared in the module, currently the client `files`: RS256, redirect `https://files.<domain>/web/oidc/redirect`)
+is rendered from a sops template and re-applied on every start (`BOOTSTRAP_RECONCILE=true`), so clients are created by Nix, not
+by hand. Mail uses `vaultwarden/SMTP_*` (STARTTLS). Issuer: `https://id.<domain>/auth/v1/` (with the trailing slash, clients
+compare it byte for byte). The first start on an empty database creates the admin from `BOOTSTRAP_ADMIN_EMAIL` /
+`BOOTSTRAP_ADMIN_PASSWORD`; later changes to those keys do not touch the existing admin.
+
+### Step 0: prerequisites (before any commit)
+
+1. DNS: `getent hosts id.sandstorm.chat` answers (wildcard). Ports 80 and 443 reach Caddy as for the other sites.
+2. Dataset (a plain `create`, nothing destroyed; the new dataset is picked up by sanoid and syncoid because both are recursive on
+   `rpool/apps`; the replica appears with the next hourly syncoid run):
+   ```
+   zfs create -o mountpoint=/srv/apps/rauthy rpool/apps/rauthy
+   zfs get -H -o value mountpoint,recordsize rpool/apps/rauthy      # /srv/apps/rauthy, 16K (inherited)
+   ```
+3. New sops keys, group `rauthy` (names only; all random except the admin email, which only the owner knows). The values are
+   generated into sops without printing them. Run as root in the live clone `/root/homelab`:
+   ```
+   export SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt
+   set_key() { sops set secrets/secrets.yaml "[\"rauthy\"][\"$1\"]" "$(jq -Rn --arg v "$2" '$v')"; }
+   rnd() { openssl rand -base64 192 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+   id=$(openssl rand -hex 4)
+   set_key ENC_KEYS "$id/$(openssl rand -base64 32)"
+   set_key ENC_KEY_ACTIVE "$id"
+   set_key HQL_SECRET_RAFT "$(rnd 40)"
+   set_key HQL_SECRET_API "$(rnd 40)"
+   set_key BOOTSTRAP_ADMIN_PASSWORD "$(rnd 28)Aa1-"
+   set_key FILES_CLIENT_SECRET "$(rnd 64)"
+   read -r -p "owner email: " m; set_key BOOTSTRAP_ADMIN_EMAIL "$m"; unset m
+   ```
+   Names: `rauthy/ENC_KEYS`, `rauthy/ENC_KEY_ACTIVE`, `rauthy/HQL_SECRET_RAFT`, `rauthy/HQL_SECRET_API`,
+   `rauthy/BOOTSTRAP_ADMIN_EMAIL`, `rauthy/BOOTSTRAP_ADMIN_PASSWORD`, `rauthy/FILES_CLIENT_SECRET`. Tell the owner: store
+   `rauthy/ENC_KEYS` in the offline recovery material too (losing it makes the Rauthy database unreadable); the owner reads it
+   with `sops -d --extract '["rauthy"]["ENC_KEYS"]' secrets/secrets.yaml` on their own terminal, not in this chat. If `sops set`
+   is not available in the installed sops, edit with `sops secrets/secrets.yaml` and add the group by hand. Check the key
+   NAMES only: `grep -A8 '^rauthy:' secrets/secrets.yaml | cut -d: -f1`.
+4. Commit the new `secrets.yaml` (names only visible) and push before the next step.
+
+### Step 1: enable Rauthy (commit 1, `Doctor: none`)
+
+1. `hosts/awesomemediaserver/disko.nix`: next to the other app datasets add
+   ```
+   "apps/rauthy" = {
+     type = "zfs_fs";
+     mountpoint = "/srv/apps/rauthy";
+   };
+   ```
+   (the module asserts that this dataset is declared; the dataset already exists from step 0 so disko is not run).
+2. `modules/apps/default.nix`: `homelab.rauthy.enable = true;` (next to the trial line).
+3. `nixos-rebuild test --flake path:/root/homelab#awesomemediaserver`, then watch:
+   `journalctl -u podman-rauthy -b --no-pager | grep -E "Initializing empty|bootstrap|Migrated|ERROR|panic"`.
+   Expected: "Initializing empty production database", "Migrated 1 clients", then listening on 127.0.0.1:18450. Then
+   `curl -s https://id.sandstorm.chat/auth/v1/.well-known/openid-configuration | jq -r .issuer` gives `https://id.sandstorm.chat/auth/v1/`
+   (the certificate is requested on first use; if the first call fails, wait a minute and read `journalctl -u caddy`).
+4. `scripts/smoke-test.sh --only rauthy` all PASS (`rauthy.snap`/`rauthy.replica`/`rauthy.backup` may WARN or FAIL for up to one
+   hour until the first sanoid run, the next hourly syncoid run and the 02:30 Hiqlite backup; do not accept a FAIL after that), then
+   `nixos-rebuild switch`, commit, push.
+5. Check the CrowdSec parse: `cscli metrics | grep access-id` shows the new log.
+
+If the first start fails with a panic or a rejected setting: `systemctl stop podman-rauthy`, read the log, fix the module, and
+because the database is initialised only once, empty the data directory before the retry
+(`find /srv/apps/rauthy/data -mindepth 1 -delete`; this is the new dataset, nothing else lives there, and it is safe ONLY as
+long as no passkey was enrolled yet).
+
+### Step 2: the owner enrolls the passkey (browser, owner present)
+
+1. Owner opens `https://id.sandstorm.chat/auth/v1/admin` and logs in as the admin e-mail. Password: either the owner uses
+   "forgot password" (mail through the relay; this also proves D6) or reads `rauthy/BOOTSTRAP_ADMIN_PASSWORD` from sops on their
+   own terminal.
+2. Account settings, Passkeys, register a passkey (platform authenticator or security key; register a second one as a spare).
+   This is the check of decision D2: if the browser reports an origin or RP ID error, STOP and tell the owner. No other
+   account depends on it yet, so the RP ID can still be changed (`RP_ID=id.<domain>` in `modules/apps/rauthy.nix`, empty the data
+   directory as in step 1, restart) BEFORE the first passkey exists; after that it is permanent.
+3. Log out and log in again with the passkey only. Set the admin user's preferred username (Users, the account, edit) to the
+   owner's EXISTING SFTPGo username: SFTPGo matches `preferred_username` to its users, and creates none on first login.
+   Without a preferred username Rauthy falls back to the e-mail address, which will not match.
+4. Optional but recommended: in the admin UI make sure the account is passkey-only (no password login) once both passkeys work.
+
+### Step 3: cut over files (commit 2, `Doctor: none`; rollback = revert the commit and switch)
+
+`modules/apps/files.nix`:
+```
+-            config_url = "https://authentik.${domain}/application/o/files/";
+-            client_id = "files-oidc";
+-            client_secret_file = config.sops.secrets."files/FILES_OIDC_CLIENT_SECRET".path;
++            config_url = "https://id.${domain}/auth/v1/";
++            client_id = "files";
++            client_secret_file = config.sops.secrets."rauthy/FILES_CLIENT_SECRET".path;
+```
+and, next to the existing `sops.secrets."files/FILES_OIDC_CLIENT_SECRET"` block (keep that one until Authentik is removed),
+```
+sops.secrets."rauthy/FILES_CLIENT_SECRET" = { owner = "sftpgo"; restartUnits = [ "sftpgo.service" ]; };
+```
+and in `systemd.services.sftpgo` replace `podman-authentik-server.service` by `podman-rauthy.service` in `wants` and `after`
+(SFTPGo exits when discovery fails; the retry loop stays). `scripts/smoke-test.sh` (`sftpgo.sso-start`) and
+`scripts/check-parity.sh` (`sftpgo.oidc`) already accept both issuers. Then:
+1. `nixos-rebuild test`, `systemctl status sftpgo`, `journalctl -u sftpgo -b | tail` (no discovery error).
+2. `scripts/smoke-test.sh --only apps,parity,rauthy`: `sftpgo.sso-start.flow` PASS, `sftpgo.propfind` unchanged, `rauthy.*` PASS.
+3. Owner, browser: `https://files.sandstorm.chat/web/client/login`, the OpenID Connect button, passkey at Rauthy, land in the
+   SFTPGo web client as the owner's own user with the existing home directory. Also confirm the WebDAV user still works
+   (smoke `sftpgo.propfind`).
+4. `nixos-rebuild switch`, full `scripts/smoke-test.sh`, commit, push.
+
+Rollback of this step: revert the files commit and switch (Authentik still serves the old client `files-oidc`, nothing there
+was changed). Rollback of Rauthy itself: set `homelab.rauthy.enable = false` and switch; the dataset and the sops keys stay.
+
+### After the first cutover
+
+Observe for several days: `scripts/smoke-test.sh --only rauthy`, `journalctl -u podman-rauthy`, memory of the container, mail
+events to the admin address. Then continue with step 2 of the table in section 4 (qui OIDC): one more client in `clients` of
+`modules/apps/rauthy.nix` plus one more `rauthy/<APP>_CLIENT_SECRET` key per app. Forward-auth hosts need the per-host client
+shape proven in the trial (`docs/rauthy-trial.md`, absolute first redirect URI, no PKCE) and the helper change in `lib.nix`.
+Unverified until the first run (written from the 0.38.3 book, not executed): `BOOTSTRAP_RECONCILE`, `RP_ORIGIN` with an
+explicit `:443`, `RP_ID` as the parent domain, the SMTP settings with the Vaultwarden values (the `SMTP_FROM` format may need
+`Name <address>`), and RS256 in the bootstrap client.

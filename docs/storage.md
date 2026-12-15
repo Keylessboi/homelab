@@ -33,7 +33,7 @@ another filesystem. The smoke check `disk.ready` FAILs (complaint + ntfy) for an
 | Octo config | NVMe `rpool/apps/octo` | Small state. |
 | qBittorrent profile (resume data, config) | NVMe `rpool/apps/qbittorrent` | Resume data is rewritten constantly. |
 | slskd state | NVMe `rpool/apps/slskd` | Config and share cache DBs. |
-| qui, Authentik files, Vaultwarden data | NVMe `rpool/apps/{qui,authentik,vaultwarden}` | Small state; Vaultwarden and Authentik matter most to replicate. |
+| qui, Authentik files, Vaultwarden data (and Rauthy `rpool/apps/rauthy` once enabled, same sanoid/syncoid coverage) | NVMe `rpool/apps/{qui,authentik,vaultwarden}` | Small state; Vaultwarden and Authentik matter most to replicate. |
 | CrowdSec data dir, Caddy data dir (ACME account, certificates) | NVMe `rpool/apps/{crowdsec,caddy}` | Small; reissuing certificates after a loss would hit rate limits. |
 | In-progress torrents | NVMe `rpool/scratch/qbittorrent` (`/srv/scratch`, 1M records) | Many random piece writes before the file is complete. |
 | In-progress Soulseek | NVMe `rpool/scratch/slskd-incomplete` | Same. |

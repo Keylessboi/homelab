@@ -61,7 +61,7 @@ check("navidrome.proxy-auth", nd.get("ReverseProxyUserHeader") == "X-authentik-u
       "ReverseProxyUserHeader/Whitelist missing (forward-auth users would see Navidrome's own login)")
 
 sf = c["sftpgo"]["httpd"]["bindings"][0].get("oidc", {})
-check("sftpgo.oidc", "/application/o/files/" in sf.get("config_url", "") and sf.get("client_secret_file")
+check("sftpgo.oidc", ("/application/o/files/" in sf.get("config_url", "") or sf.get("config_url", "").endswith("/auth/v1/")) and sf.get("client_secret_file")
       and sf.get("username_field") == "preferred_username" and "role_field" not in sf,
       "SFTPGo OIDC block missing (no admin mapping via role_field is intended)")
 check("crowdsec.owner-whitelist", "ip: [<SOPS:" in tpl("crowdsec-owner-whitelist.yaml"),

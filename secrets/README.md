@@ -59,6 +59,7 @@ Not in the file: the ZFS tank key (`/etc/zfs/keys/tank.key`, a local root-only f
 | `crowdsec-bouncer-key` | CROWDSEC_BOUNCER_KEY | crowdsec firewall bouncer (secret file, root) |
 | `notesnook` | NOTESNOOK_API_SECRET, NOTESNOOK_GARAGE_ACCESS_KEY, _SECRET_KEY, _RPC_SECRET, _ADMIN_TOKEN, SMTP_HOST/PORT/USERNAME/PASSWORD | notesnook sync/identity/sse/monograph (`notesnook-*.env`), garage (`notesnook-garage.toml`) |
 | `vaultwarden` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM, BITWARDEN_INSTALLATION_ID/KEY; VAULTWARDEN_DB_PASSWORD, VAULTWARDEN_SSO_CLIENT_ID, VAULTWARDEN_SSO_CLIENT_SECRET, VAULTWARDEN_ADMIN_TOKEN | vaultwarden (`vaultwarden.env`); VAULTWARDEN_DB_PASSWORD also sets the postgres role (secret file, owner postgres) |
+| `rauthy` (add, only while `homelab.rauthy.enable`) | ENC_KEYS, ENC_KEY_ACTIVE, HQL_SECRET_RAFT, HQL_SECRET_API, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD, FILES_CLIENT_SECRET (SMTP reuses `vaultwarden/SMTP_*`) | Rauthy (`rauthy.env`, `rauthy-clients.json`), docs/authentik-replacement.md section 8 |
 | `authentik` | SMTP_HOST/PORT/USERNAME/PASSWORD/FROM; AUTHENTIK_SECRET_KEY, AUTHENTIK_DB_PASSWORD | authentik server + worker (`authentik.env`); AUTHENTIK_DB_PASSWORD also sets the postgres role |
 | `immich-config`, `immich-api` | IMMICH_CONFIG_JSON, IMMICH_API_KEY | Immich OAuth client secret (extracted from the JSON at start, `immich.nix`); the API key is read by `scripts/smoke-test.sh` |
 | `files` | FILES_OIDC_CLIENT_SECRET | SFTPGo OIDC, only when wired (`files.nix`) |
