@@ -53,7 +53,7 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 ## D-20261215-20 Log watcher filed issues for Wolf stream start-up noise and for dev sandbox experiments
 - Status: fixed
 - First seen: 2026-12-10
-- Symptom: ~100 issues from `WolfSteam_*`/`WolfGTA_*` containers (libseat/DRM session, xwayland BadWindow,
+- Symptom: ~100 issues from `Wolf<App>_*` containers (libseat/DRM session, xwayland BadWindow,
   swapchain, assign-cgroups D-Bus) and from the God Mode agent's experiments (swaytest, run-p*-i*.service, Vulkan
   loader, smbd lines in godmode-opencode.service, a qemu OOM kill at the dev.slice cap).
 - Root cause: the nested sway in each Wolf container tries a DRM seat first and falls back to the Wayland backend;
