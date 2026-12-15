@@ -78,6 +78,10 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # podman-wolf is stopped under it (deploy switch). A crash during a stream ends the stream and is seen
 # directly; a broken Wolf still shows as a failed/restarting podman-wolf.service.
 ^systemd-coredump@[^:]*: Process \d+ \(sway\) of user 1500 dumped core
+# Moonlight client started by hand inside the dev sandbox (uid 1100 = dev, devrun) on a headless host: Qt's
+# eglfs/KMS backend finds no usable display and qFatal()s at startup. Developer experiment, not a homelab
+# service; the server runs no Moonlight client (Wolf is the host). Only uid 1100, only this binary.
+^systemd-coredump@[^:]*: Process \d+ \(\.moonlight-wrap\) of user 1100 dumped core
 # Same teardown, seen from sway's IPC client (swaymsg/helpers in the app container): once the nested sway is
 # gone its IPC socket closes and the client logs this. Only flagged inside WolfSteam_<id> containers.
 ^WolfSteam_\d+: .*\[ERROR\] \[common/ipc-client\.c:\d+\] Unable to receive IPC response

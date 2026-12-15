@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261214-3 Core dump of a Moonlight client in the dev sandbox filed as an issue
+- Status: fixed
+- First seen: 2026-12-14
+- Symptom: log-watcher issue for `systemd-coredump@...`: "Process (.moonlight-wrap) of user 1100 dumped core".
+- Root cause: a Moonlight client (moonlight-qt 6.2.0) was started by hand as the `dev` sandbox user on the headless
+  server. Qt's eglfs/KMS platform plugin found no usable display and called qFatal() in `QEglFsKmsIntegration::platformInit`
+  (SIGABRT before any window opened). One run, no homelab unit involved; Wolf (the streaming host) was unaffected.
+- Fix: `modules/base/log-watcher/ignore.txt` ignores core dumps of `.moonlight-wrap` for uid 1100 only.
+- Prevention: other dev-sandbox crashes and any Moonlight crash under another uid are still reported.
+- Related: complaint 20261214-205748-14e6
+
 ## D-20261214-2 Smoke test called a running timer job stale after a gaming pause
 - Status: fixed
 - First seen: 2026-12-14
