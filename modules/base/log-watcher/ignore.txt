@@ -97,3 +97,28 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # allowed form: a denial ("<user> : command not allowed ; ..." / "N incorrect password attempts ; ...") has a
 # reason before TTY/PWD and is still reported.
 ^[^:]+: [a-z_][a-z0-9_.-]* : (?:TTY=\S+ ; )?PWD=[^;]* ; USER=\S+ ; (?:ENV=[^;]* ; )?COMMAND=
+
+# Wolf app containers (WolfSteam_<id>, WolfGTA_<id>): the nested sway (wlroots) in the container tries a DRM
+# backend first. There is no logind session and no seat in the container, so libseat/session/DRM fail and
+# sway uses the nested Wayland backend (Wolf's compositor) instead; every stream prints these at start and
+# streaming works. Only these start-up lines are matched: sway's own "Unable to create backend" (no backend
+# left at all) and a container that exits are still reported (failed unit / restarts, nothing is ignored there).
+^Wolf(Steam|GTA)_\d+: .*\[wlr\] \[libseat\] \[libseat/(backend/logind|libseat)\.c:\d+\] (Could not get primary session for user|No backend was able to open a seat)
+^Wolf(Steam|GTA)_\d+: .*\[wlr\] \[backend/session/session\.c:\d+\] (Unable to create seat: Function not implemented|Failed to load session backend)
+^Wolf(Steam|GTA)_\d+: .*\[wlr\] \[backend/backend\.c:\d+\] Failed to start a (DRM )?session
+# Xwayland window manager (wlroots xwm): X11 clients (Steam, games under Proton) destroy windows that the
+# compositor is still sending a request for; the X server answers BadWindow and wlroots logs it at error.
+# Race inherent in Xwayland, no effect on the stream.
+^Wolf(Steam|GTA)_\d+: .*\[wlr\] \[xwayland/xwm\.c:\d+\] (xcb error: op \w+ \(no minor\), code Window \(no extension\)|Failed to get window property)
+# wlroots swapchain full: a client has not released its buffer yet, the frame is skipped (back-pressure
+# under load, e.g. a game loading); self-corrects on the next frame.
+^Wolf(Steam|GTA)_\d+: .*\[wlr\] \[render/swapchain\.c:\d+\] No free output buffer slot
+# Steam's pressure-vessel/assign-cgroups helper asks the session D-Bus (not present in the container) to move
+# game processes into scopes; it logs the failed connection and carries on without it.
+^Wolf(Steam|GTA)_\d+: ERROR:assign-cgroups:DBus connection error: Process org\.freedesktop\.\S+ exited with status \d+
+
+# Dev sandbox (dev.slice, user dev, transient run-*.service): their log lines are not reported at all any more
+# (watcher.py scan(): _SYSTEMD_SLICE=dev.slice / uid 1100), see docs/log-watcher.md. The kernel line below
+# comes without a unit, so it needs a rule. At the dev.slice MemoryMax the kernel kills the biggest process of
+# the sandbox (commit afda8c0, docs/devenv.md); no homelab service runs qemu, so only that binary is matched.
+^kernel: Memory cgroup out of memory: Killed process \d+ \(\.qemu-system-

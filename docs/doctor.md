@@ -22,6 +22,23 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-20 Log watcher filed issues for Wolf stream start-up noise and for dev sandbox experiments
+- Status: fixed
+- First seen: 2026-12-10
+- Symptom: ~100 issues from `WolfSteam_*`/`WolfGTA_*` containers (libseat/DRM session, xwayland BadWindow,
+  swapchain, assign-cgroups D-Bus) and from the God Mode agent's experiments (swaytest, run-p*-i*.service, Vulkan
+  loader, smbd lines in godmode-opencode.service, a qemu OOM kill at the dev.slice cap).
+- Root cause: the nested sway in each Wolf container tries a DRM seat first and falls back to the Wayland backend;
+  Xwayland races and Steam's cgroup helper log at error level on every stream, streaming works. The dev sandbox
+  output is the agent's own trial and error; `is_transient()` could not recognise `run-p*-i*.service` once the unit
+  had exited.
+- Fix: precise regexes in `modules/base/log-watcher/ignore.txt` (sway's "Unable to create backend" and failed
+  units are not matched); log lines from dev.slice / uid 1100 are not findings (`watcher.py`: failures and restart
+  loops of persistent units are still reported); `run-pN-iN.service` names count as transient; the qemu OOM kill.
+- Prevention: `homelab-log-watcher --dry-run --since -3h` after a change. A real compositor failure still shows as
+  a failed Wolf unit or a missing stream.
+- Related: the Wolf and dev sandbox issues of 2026-12-10..14, `sudo` audit lines were already covered (D-20261214-4)
+
 ## D-20261215-6 Gaming mode froze immich-machine-learning: worker timeout, SIGKILL and python core dumps
 - Status: fixed
 - First seen: 2026-12-11

@@ -204,6 +204,8 @@ def is_transient(unit):
         return False
     if re.search(r"(-trial|-test)[^.]*\.service$|^lw-test", unit):
         return True
+    if re.match(r"^run-[pu]\d+(-i\d+)?\.service$", unit):
+        return True    # systemd-run's default name; once it has exited "systemctl show" no longer says Transient
     if unit not in _transient:
         r = run([SYSTEMCTL, "show", "-p", "Transient", "--value", unit])
         _transient[unit] = r.stdout.strip() == "yes"
@@ -211,6 +213,7 @@ def is_transient(unit):
 
 
 GAMING_STATE = os.environ.get("LW_GAMING_STATE", "/run/homelab-gaming/state.json")
+DEV_UID = "1100"           # the dev sandbox user (devrun, docs/devenv.md)
 FROZEN_GRACE = 600         # seconds after the thaw during which while-frozen rules still apply
 FROZEN_RULES = []          # (unit, regex) from "while-frozen:<unit> REGEX" lines in the ignore file
 
@@ -320,6 +323,12 @@ def scan(cursor, since, ignore, stats):
         if unit == "init.scope" or e.get("_TRANSPORT") == "audit":
             continue               # unit failures are handled through systemctl, not PID 1's lines
         if SELF_UNIT_RX.match(unit) or e.get("SYSLOG_IDENTIFIER") in SELF_IDENTS:
+            continue
+        if e.get("_SYSTEMD_SLICE") == "dev.slice" or e.get("_UID") == DEV_UID:
+            # Dev sandbox (dev.slice, user dev = God Mode / devrun): experiments by the agent, not homelab services.
+            # Only the log lines are skipped; a persistent unit there that fails or loops (godmode-opencode.service)
+            # is still reported by failed_units/restarts.
+            stats["ignored"] += 1
             continue
         if unit and is_transient(unit):
             stats["ignored"] += 1
