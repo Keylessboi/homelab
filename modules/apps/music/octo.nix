@@ -39,8 +39,6 @@ in
       Soulseek__Password=${config.sops.placeholder."slskd/SLSKD_WEB_PASSWORD"}
       LastFm__ApiKey=${config.sops.placeholder."octo/LASTFM_API_KEY"}
       Notifications__NtfyUrl=${config.sops.placeholder."octo/NTFY_URL"}
-    '' + lib.optionalString hasMornye ''
-      Spotiflac__Token=${config.sops.placeholder."mornye/WEB_TOKEN"}
     '';
   };
 
@@ -88,7 +86,8 @@ in
         Spotiflac__TimeoutSeconds = "600";
         Spotiflac__AtOnce = "2";
       };
-      environmentFiles = [ config.sops.templates."octo.env".path ];
+      environmentFiles = [ config.sops.templates."octo.env".path ]
+        ++ lib.optional hasMornye "/var/lib/mornye-token/token.env";
       volumes = [
         "/tank/media/library/music:/music"
         "/tank/media:/data"

@@ -14,8 +14,9 @@ music server: Navidrome/Octo keep the library and Octo keeps validation, tagging
 - data on `/srv/apps/mornye/data` (`/data` in the container), music folder mounted at
   `/music` with the same host path as Octo's `/music`, so Octo's hidden staging folder and
   path checks work without `Spotiflac__Folder`;
-- `MORNYE_WEB_TOKEN` rendered from the sops secret `mornye/WEB_TOKEN`; Octo gets the same
-  token as `Spotiflac__Token`.
+- `mornye-token` generates a random shared token once in
+  `/var/lib/mornye-token/token.env` (root-only StateDirectory, never in the repo);
+  Mornye reads `MORNYE_WEB_TOKEN` and Octo reads `Spotiflac__Token` from that file.
 
 `modules/apps/music/octo.nix` enables `Spotiflac__*` when `homelab.music.mornye.enable`
 is on, drops the retired Lidarr source/config, and orders hearts Soulseek → Mornye
@@ -26,15 +27,13 @@ dataset at `/music` for Mornye as well as Octo.
 
 ## Before deploying
 
-1. Add a long random `WEB_TOKEN` under group `mornye` in `secrets/secrets.yaml`
-   (`sops secrets/secrets.yaml`), matching `mornye/WEB_TOKEN`; do not put it in the repo.
-   The module declares the key, so activation fails if it is missing.
-2. Install the Mornye download extensions into
+1. No sops key is needed: `mornye-token` creates the shared token at deploy/boot.
+   Install the Mornye download extensions into
    `/srv/apps/mornye/data/extensions/<name>/` (each directory needs `manifest.json` and
    its runtime file), or configure a registry. The image ships no download providers:
    without extensions Mornye cannot fetch anything. Extensions are user-installed code;
    review them before installing.
-3. Keep the Mornye service order lossless-first and MP3-only-last; that order is Mornye
+2. Keep the Mornye service order lossless-first and MP3-only-last; that order is Mornye
    state in its data directory, not in this repo. Octo requests `LOSSLESS`.
 
 ## Opus policy check

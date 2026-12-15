@@ -18,14 +18,14 @@ Owner decisions (2026-12-15):
   window.
 
 Steps:
-1. Prerequisite: the sops secret `mornye/WEB_TOKEN` must exist in `secrets/secrets.yaml`
-   (group `mornye`; a long random value; never print it). If it is missing, do NOT deploy
-   and do not bypass sops: file a decision/complaint for the owner and stop this attempt.
+1. The shared token is generated on the host by `mornye-token` in
+   `/var/lib/mornye-token/token.env` (root-only, never print or commit it); no sops key
+   is needed. Verify the unit exists and no host/public port is published.
 2. After the PR is deployed, check `podman-mornye` starts with its read-only root and the
-   shared podman network, `/srv/apps/mornye/data` is writable by media, and no host/public
-   port is published. Install the reviewed Mornye extensions from the local built packages
-   into `/srv/apps/mornye/data/extensions/<name>/` (manifest.json + runtime files) or use
-   a configured registry; verify the lossless-first / MP3-last service order.
+   shared podman network, `/srv/apps/mornye/data` is writable by media. Install the reviewed
+   Mornye extensions from `/srv/dev/mornye/local-extensions/*.sflx` (unpack each package
+   into `/srv/apps/mornye/data/extensions/<name>/` with manifest.json + runtime files) or
+   use a configured registry; verify the lossless-first / MP3-last service order.
 3. Test Octo -> Mornye on a short song (heart it through a test client), confirm Octo
    validates and files the result, and check `music-opus-convert` still keeps the library
    Opus VBR 192. If Octo rejects a lossless source converted to Opus by a Mornye
