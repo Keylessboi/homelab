@@ -162,16 +162,27 @@ in
     # Both sites are bound to 127.0.0.1 explicitly (the http:// scheme also turns off automatic HTTPS):
     # nothing is reachable from the LAN or the internet, only through an SSH tunnel.
     # Explicit log names: the default (access-<site address>.log) contains "http:" and Caddy fails to open it,
-    # which made the whole Caddy reload fail (D-20261213-4).
+    # which made the whole Caddy reload fail (D-20261213-4). Mode 0640 like every other site: Caddy's default 0600
+    # is unreadable for the crowdsec user (group caddy), D-20261215-1.
     services.caddy.virtualHosts."http://localhost:${toString uiPort}" = {
-      logFormat = "output file ${config.services.caddy.logDir}/access-rauthy-trial-ui.log";
+      logFormat = ''
+        output file ${config.services.caddy.logDir}/access-rauthy-trial-ui.log {
+          mode 0640
+        }
+        format json
+      '';
       extraConfig = ''
         bind 127.0.0.1
         reverse_proxy 127.0.0.1:${toString backend}
       '';
     };
     services.caddy.virtualHosts."http://localhost:${toString appPort}" = {
-      logFormat = "output file ${config.services.caddy.logDir}/access-rauthy-trial-app.log";
+      logFormat = ''
+        output file ${config.services.caddy.logDir}/access-rauthy-trial-app.log {
+          mode 0640
+        }
+        format json
+      '';
       extraConfig = ''
       bind 127.0.0.1
       # Rauthy's /callback injected into the protected app (book: work/forward_auth.md, "Caddy").

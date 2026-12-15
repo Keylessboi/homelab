@@ -9,19 +9,6 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
-## D-20261214-4 sudo audit line of the God Mode agent filed as an error
-- Status: fixed
-- First seen: 2026-12-14
-- Symptom: log-watcher issue for `godmode-opencode.service`: a line "dev : PWD=/srv/dev ; USER=root ; COMMAND=ssh ...".
-- Root cause: sudo logs every allowed command (priority notice) into the journal of the calling unit. The God Mode
-  agent ran a remote command whose text contained a `grep -iE "...|ERROR|..."` pattern, and the bare word ERROR matched
-  the watcher's `ERR_PATTERNS`. Not an error: the service was active and nothing failed.
-- Fix: `modules/base/log-watcher/ignore.txt` ignores sudo's allowed-command audit form (`<user> : [TTY=.. ;] PWD=.. ;
-  USER=.. ; COMMAND=..`). Denials ("command not allowed", "incorrect password attempts") have a reason before TTY/PWD
-  and are still reported.
-- Prevention: regex tested against allowed and denied samples; `homelab-log-watcher --dry-run --since -3h` files nothing.
-- Related: complaint 20261214-211054-ca7b, docs/log-watcher.md
-
 ## D-YYYYMMDD-N <short title>
 - Status: open | fixed | mitigated | wontfix
 - First seen: YYYY-MM-DD
@@ -34,6 +21,32 @@ Entry format, newest first:
 
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
+
+## D-20261215-1 CrowdSec could not read the Rauthy trial access logs
+- Status: fixed
+- First seen: 2026-12-15
+- Symptom: crowdsec.service logged "Error setting up tail for /var/log/caddy/access-rauthy-trial-{app,ui}.log ...
+  permission denied" at startup (log-watcher issue).
+- Root cause: the two loopback trial sites set `output file` without `mode`, so Caddy created the files with its
+  default 0600. CrowdSec acquires `access-*.log` as user crowdsec (group caddy) and needs 0640, which every other
+  site sets explicitly.
+- Fix: `mode 0640` and `format json` for both trial site logs (modules/apps/rauthy-trial.nix); the two existing
+  files chmodded to 0640 at runtime (no data touched).
+- Prevention: any new Caddy site with its own `logFormat` must set `mode 0640` (pattern in modules/apps/security.nix).
+- Related: D-20261213-4, docs/rauthy-trial.md
+
+## D-20261214-4 sudo audit line of the God Mode agent filed as an error
+- Status: fixed
+- First seen: 2026-12-14
+- Symptom: log-watcher issue for `godmode-opencode.service`: a line "dev : PWD=/srv/dev ; USER=root ; COMMAND=ssh ...".
+- Root cause: sudo logs every allowed command (priority notice) into the journal of the calling unit. The God Mode
+  agent ran a remote command whose text contained a `grep -iE "...|ERROR|..."` pattern, and the bare word ERROR matched
+  the watcher's `ERR_PATTERNS`. Not an error: the service was active and nothing failed.
+- Fix: `modules/base/log-watcher/ignore.txt` ignores sudo's allowed-command audit form (`<user> : [TTY=.. ;] PWD=.. ;
+  USER=.. ; COMMAND=..`). Denials ("command not allowed", "incorrect password attempts") have a reason before TTY/PWD
+  and are still reported.
+- Prevention: regex tested against allowed and denied samples; `homelab-log-watcher --dry-run --since -3h` files nothing.
+- Related: complaint 20261214-211054-ca7b, docs/log-watcher.md
 
 ## D-20261214-3 Core dump of a Moonlight client in the dev sandbox filed as an issue
 - Status: fixed
