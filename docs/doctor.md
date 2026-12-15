@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-21 Smoke test findings: sg_turs missing in the scheduled run, dash without rate limit, seed-apply wording
+- Status: fixed
+- First seen: 2026-12-11
+- Symptom: `disk.ready` "sg_turs not available" (scheduled run only), `caddy.ratelimit` on 13 of 14 routes,
+  `retention.seed-apply` WARN "no APPLIED line", and an unmanaged smbd listener only visible as a port number.
+- Root cause: (1) `homelab-smoke-scheduled` builds its own PATH without `sg3_utils` and has no nix to re-exec under.
+  (2) the dashboard vhost defines its own access log, so it is not in `homelab.security.rateLimitedHosts` and got no
+  `rate_limit`. (3) `seed-reaper.timer` is not started while `homelab.music.migration.active` (writers paused by
+  design); the unit itself has `APPLY=1`, so the check could not tell design from fault. (4) SMB had no check of its own.
+- Fix: `sg3_utils` in the scheduled PATH; `rate_limit` (same 100/s, burst 200 per client IP) on the dashboard vhost;
+  `retention.seed-apply` says "off by design" when the timer is held back and the unit has APPLY=1, otherwise it
+  reports unit APPLY and timer state; new WARN `net.smb-undeclared` (139/445 listening without a declared smbd unit).
+- Prevention: the checks above.
+- Related: smoke issues 20261211-073948-ab10, 20261211-132038-900b, 20261212-060914-71f2
+
 ## D-20261215-20 Log watcher filed issues for Wolf stream start-up noise and for dev sandbox experiments
 - Status: fixed
 - First seen: 2026-12-10

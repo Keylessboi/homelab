@@ -454,6 +454,14 @@ sec_network() {
   for p in $(tr ' ' '\n' <<<"$wild" | sort -un); do
     [[ " $LAN_TCP_EXPECTED $FW_ONLY_TCP $GAMING_TCP " == *" $p "* ]] || unexpected+=" $p($(awk -v p="$p" '$2==p{print $3; exit}' <<<"$ss"))"
   done
+  # SMB (139/445): an smbd that is not declared in the NixOS config (hand-started or hand-written smb.conf).
+  # Reported on its own so the cause is visible; not a FAIL (the owner uses a file share, a declarative Samba
+  # module is pending). A declared services.samba would be skipped here.
+  local smb=""; for p in 139 445; do grep -qw "$p" <<<"$wild" && smb+=" $p"; done
+  if [[ -n $smb ]]; then
+    if [[ $(systemctl show -p LoadState --value smbd.service 2>/dev/null) == loaded ]]; then :
+    else warn net.smb-undeclared "SMB listener not declared in the NixOS config (unmanaged smbd on${smb}; also in net.listen-extra)"; fi
+  fi
   [[ -z $unexpected ]] && pass net.listen-extra "non-loopback listeners are only the expected ones (+ firewall-closed: $FW_ONLY_TCP)" || warn net.listen-extra "unexpected non-loopback listeners:$unexpected"
   for p in $LOOPBACK_PORTS; do
     if awk -v p="$p" '$2==p && $1 !~ /^(127\.|\[::1\]|::1)/ {f=1} END{exit !f}' <<<"$ss"; then bad_loop+=" $p"; fi
@@ -942,7 +950,9 @@ sec_timers() {
     (( e > 0 )) && warn "log.$j" "$e error-looking lines in the last runs: journalctl -u $j" || pass "log.$j" "no errors in the last runs"
   done
   grep -q 'APPLIED' <(journalctl -u seed-reaper.service -n 60 --no-pager -o cat 2>/dev/null) && pass retention.seed-apply "seed-reaper runs with APPLY=1 (removal enabled; policy 14 days seeding, 30 on protected)" \
-    || warn retention.seed-apply "no 'APPLIED' line in recent seed-reaper output (not run yet, or dry-run)"
+    || { if systemctl show seed-reaper.service -p Environment --value 2>/dev/null | grep -qw 'APPLY=1' && [[ $(systemctl is-active seed-reaper.timer 2>/dev/null) != active ]]; then
+           warn retention.seed-apply "off by design: seed-reaper.timer is not started while homelab.music.migration.active (library writers paused); the unit is configured with APPLY=1"
+         else warn retention.seed-apply "no 'APPLIED' line in recent seed-reaper output (not run yet, or dry-run; unit APPLY=1: $(systemctl show seed-reaper.service -p Environment --value 2>/dev/null | grep -qw 'APPLY=1' && echo yes || echo NO), timer: $(systemctl is-active seed-reaper.timer 2>/dev/null))"; fi; }
   n=$(find /tank/media/downloads/soulseek -mindepth 1 -type f ! -path '*/incomplete/*' -links +1 -mmin +720 2>/dev/null | wc -l)
   (( n == 0 )) && pass retention.soulseek "no hardlink-imported Soulseek files older than 12h left behind" || fail retention.soulseek "$n imported soulseek files (links>1) older than 12h still on disk: soulseek-cleanup not working"
   n=$(find /tank/media/downloads/soulseek -mindepth 1 -type f ! -path '*/incomplete/*' -mtime +30 2>/dev/null | wc -l)

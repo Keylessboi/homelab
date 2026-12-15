@@ -245,6 +245,17 @@ in
     services.caddy.virtualHosts.${host} = {
       extraConfig = l.protectedSite {
         upstream = "127.0.0.1:${toString cfg.port}";
+        # Same limit as the other public vhosts (homelab.security.rateLimit, 100/s, burst 200 per client IP);
+        # not in rateLimitedHosts because this vhost defines its own access log above.
+        extra = ''
+          rate_limit {
+            zone ${lib.replaceStrings [ "." ] [ "_" ] host} {
+              key    {client_ip}
+              events 200
+              window 2s
+            }
+          }
+        '';
       };
       # Group-readable like the other vhosts' logs (modules/apps/security.nix) so CrowdSec
       # (group caddy) can tail it; the NixOS default leaves Caddy's 0600.

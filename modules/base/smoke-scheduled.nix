@@ -11,7 +11,7 @@ let
   watcher = "/run/current-system/sw/bin/homelab-log-watcher";
   runner = pkgs.writeShellScript "homelab-smoke-scheduled" ''
     set -u
-    export PATH=${lib.makeBinPath (with pkgs; [ jq zstd openssl wireguard-tools curl coreutils gnugrep gawk gnused findutils util-linux iproute2 ])}:/run/wrappers/bin:/run/current-system/sw/bin
+    export PATH=${lib.makeBinPath (with pkgs; [ jq zstd openssl wireguard-tools curl coreutils gnugrep gawk gnused findutils util-linux iproute2 sg3_utils ])}:/run/wrappers/bin:/run/current-system/sw/bin
     export SMOKE_BOOTSTRAPPED=1 SMOKE_REPO_DIR=${cfg.repo}
     S=${stateDir}
     now=$(date +%s)
