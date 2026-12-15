@@ -20,6 +20,7 @@ in
     ./gaming.nix
     ./godmode.nix
     ./rauthy-trial.nix
+    ./container-stop.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix

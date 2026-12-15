@@ -22,6 +22,22 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-4 Containers killed on every stop were filed as "unit entered failed state"
+- Status: fixed
+- First seen: 2026-12-12
+- Symptom: after every deploy or image update the log watcher filed "unit entered failed state" for
+  podman-notesnook-monograph, podman-lucida-solver, podman-bgutil-provider, podman-octo-sonic and
+  podman-authentik-worker (about 20 issues); the units were running again a second later. Notesnook's `bun` also
+  left a core dump each time (segfault on SIGTERM).
+- Root cause: these containers do not stop on SIGTERM (node/python as PID 1 ignore it, bun segfaults, octo-sonic is
+  paused by gaming mode), so podman or systemd killed them. Exit 137, 139, 143 or SIGKILL is not a success exit
+  status for the unit, so the stop counted as "Failed with result 'exit-code'". Not a fault of the apps.
+- Fix: modules/apps/container-stop.nix sets `SuccessExitStatus` (137 139 143 SIGKILL SIGTERM) on those five units. The
+  bun core dump itself is an upstream shutdown crash and only happens while stopping.
+- Prevention: a crash while running is unchanged (the unit still restarts, `Restart=always`); add new
+  SIGTERM-resistant containers to the list in that file.
+- Related: complaints "unit entered failed state" for these five units; D-20261210 notes on bun cores
+
 ## D-20261215-7 Harmless app noise (Navidrome client disconnects, Wolf teardown, bun stop crash) filed as issues
 - Status: fixed
 - First seen: 2026-12-11
