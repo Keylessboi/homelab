@@ -14,6 +14,14 @@ in
     "1.1.1.1"
   ];
 
+  # No LLMNR (UDP/TCP 5355) and no mDNS (UDP 5353) responder: nothing here uses name resolution by
+  # multicast (no avahi, names come from the router and DNS), and LLMNR/mDNS answer anyone on the LAN
+  # (spoofing target). Closes the non-loopback listener the smoke test reported (net.listen-extra 5355).
+  services.resolved.settings.Resolve = {
+    LLMNR = "false";
+    MulticastDNS = "false";
+  };
+
   systemd.network.networks."10-lan" = {
     matchConfig.Name = "en*";
     address = [

@@ -22,6 +22,16 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-22 net.listen-extra: systemd-resolved listening for LLMNR/mDNS on all interfaces
+- Status: fixed
+- First seen: 2026-12-11
+- Symptom: smoke WARN `net.listen-extra` "unexpected non-loopback listeners: 5355(systemd-resolve)" (UDP 5353 mDNS too).
+- Root cause: systemd-resolved defaults to LLMNR and mDNS on; nothing here uses either (no avahi, DNS comes from the
+  router), and they answer any host on the LAN.
+- Fix: `services.resolved.settings.Resolve` LLMNR and MulticastDNS off (`modules/base/networking.nix`).
+- Prevention: `net.listen-extra` keeps reporting any new non-loopback listener.
+- Related: smoke issue 20261211-132026-4739
+
 ## D-20261215-5 SFTPGo logged an error on every Authentik restart
 - Status: fixed
 - First seen: 2026-12-12
