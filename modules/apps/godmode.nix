@@ -90,6 +90,17 @@ let
 
     # Links the plugin, agents and skills into ~/.config/opencode (idempotent).
     node "$dir/src/cli.ts" install
+    # Every session loads the homelab policy (/srv/dev/AGENTS.md, root-owned, devenv.nix) whatever its
+    # working directory; re-added on each start if it was removed. Other keys are left as they are.
+    cfgjson="$HOME/.config/opencode/opencode.json"
+    [ -s "$cfgjson" ] || echo '{"$schema": "https://opencode.ai/config.json"}' > "$cfgjson"
+    tmp=$(mktemp "$cfgjson.XXXXXX")
+    if ${pkgs.jq}/bin/jq '.instructions = (((.instructions // []) - ["/srv/dev/AGENTS.md"]) + ["/srv/dev/AGENTS.md"])' \
+        "$cfgjson" > "$tmp"; then
+      mv "$tmp" "$cfgjson"
+    else
+      rm -f "$tmp"; echo "opencode.json is not valid JSON; homelab policy not added to instructions" >&2
+    fi
     # The background server listens on loopback only; Tailscale Serve is the way in.
     ${prefix}/bin/opencode service set hostname 127.0.0.1
     ${prefix}/bin/opencode service set port ${toString cfg.port}

@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-8 OpenCode agent had no homelab rules: escaped its limits and ran unmanaged services
+- Status: fixed
+- First seen: 2026-12-11
+- Symptom: the God Mode/OpenCode agent restarted a VM outside dev.slice with sudo systemd-run (no memory cap) and
+  started an unmanaged smbd; complaints 20261211-192858-7094, 20261211-192951-c54d.
+- Root cause: OpenCode does not read CLAUDE.md, and none of its instruction files carried the homelab rules.
+- Fix: /srv/dev/AGENTS.md (root-owned, backend-neutral homelab policy for dev agents, devenv.nix) and
+  godmode-setup adds it to OpenCode's `instructions` on every start (godmode.nix).
+- Prevention: the policy file is reinstalled and re-listed on every start; it cannot be edited by user dev.
+- Related: docs/devenv.md, docs/godmode.md
+
 ## D-20261215-22 net.listen-extra: systemd-resolved listening for LLMNR/mDNS on all interfaces
 - Status: fixed
 - First seen: 2026-12-11

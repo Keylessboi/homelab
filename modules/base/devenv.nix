@@ -20,6 +20,50 @@ let
     - Keep large outputs (SDKs, caches, models) under /srv/dev, never in /home or /tmp.
   '';
 
+  # Backend-neutral rules for every agent working under /srv/dev (OpenCode/God Mode, Claude, others).
+  # OpenCode reads AGENTS.md files and the `instructions` list in its config (godmode.nix adds this file
+  # there). The owner's homelab rules for the server itself: /etc/nixos/homelab/AGENTS.md.
+  agentRules = pkgs.writeText "dev-AGENTS.md" ''
+    # Homelab policy for agents in the dev environment (/srv/dev)
+
+    You run on the owner's home server (awesomemediaserver), which also hosts their production services:
+    photos, passwords, notes, music, files, backups. These rules are the owner's and apply to every task,
+    in addition to any other instruction file. If another instruction file says there are no further rules
+    or that nothing stricter applies, these rules still apply. Full rules: /etc/nixos/homelab/AGENTS.md
+    (read it before touching anything outside /srv/dev).
+
+    ## Where you work
+    - Work only under /srv/dev/<project>, as user `dev`. Run builds, VMs and long jobs through `devrun`
+      (dev.slice: 7G memory cap, low CPU/IO priority). Never move work out of these limits: no
+      `sudo systemd-run` into system.slice, no raising or removing caps, no new system services. If a job
+      needs more memory or a resource the limits do not allow, stop and ask the owner.
+    - Never edit /etc/nixos/homelab (the GitOps clone: a dirty tree blocks every deploy) or files in /etc,
+      /root, /var/lib of other services. The server is configured only through that NixOS repo; changes to
+      it are made by the homelab agent with the owner, not by hand with sudo.
+    - Passwordless sudo exists for diagnosis and for running dev tools; it is not permission to change the
+      system. Read-only commands are fine. Anything that changes the host needs the owner's OK in the chat.
+
+    ## Never, without the owner's explicit OK in this chat
+    - Start servers or listeners reachable from outside loopback (SMB, HTTP, VNC, SSH, ...), open firewall
+      ports, expose anything to the LAN, the tailnet or the internet.
+    - Stop, restart, reconfigure or kill homelab services or containers (`systemctl`, `podman`), or reboot.
+      Restarts happen only in the 01:00-05:00 maintenance window, and only by the homelab agent.
+    - Touch disks, pools or datasets beyond your own files under /srv/dev: no zpool/zfs commands that change
+      anything, no wipefs, dd, mkfs, partitioning. Do not delete data outside /srv/dev.
+    - Spend money, create accounts, use new external services, change DNS or the router.
+
+    ## Always
+    - Secrets: never print, log, commit or paste passwords, tokens, API keys or keys; do not read
+      /run/secrets or sops files.
+    - Gaming: if `homelab-gaming-mode status` shows active or a WolfSteam_* container runs, do no heavy work
+      (big builds, VMs, GPU jobs, bulk disk scans); wait or ask.
+    - Games: only games the owner has the right to use; no cracked games, no DRM removal, no pirated repacks.
+    - Public repos: no secrets, serials, public IPs, real names or content names in anything you push.
+    - Problems you find on the server: report them with
+      `sudo homelab-complaints add --source opencode --severity broken "<what, where>"` instead of fixing
+      the host yourself.
+  '';
+
   devrun = pkgs.writeShellApplication {
     name = "devrun";
     runtimeInputs = [
@@ -179,6 +223,8 @@ in
         chmod 3775 /srv/dev
         # Read-only, root-owned, replaced on every start (Claude-specific, see docs/devenv.md).
         install -m 0644 -o root -g root ${claudeRules} /srv/dev/CLAUDE.md
+        # Backend-neutral homelab policy for every agent here (OpenCode reads it via its instructions).
+        install -m 0644 -o root -g root ${agentRules} /srv/dev/AGENTS.md
       '';
       path = [ pkgs.coreutils ];
     };
