@@ -22,6 +22,20 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-3 GitOps deploys blocked by an agent's work in the live clone
+- Status: fixed
+- First seen: 2026-12-15
+- Symptom: `homelab-gitops.service` failed with "the clone has uncommitted changes" (log-watcher issue).
+- Root cause: two causes in a row. (1) At 06:20 an interactive session had an uncommitted edit in the live clone
+  for about 30 s (committed and pushed at 06:21; a one-off). (2) Claude Code subagents run with worktree isolation
+  create `.claude/worktrees/<agent>` in the live clone. The repo did not ignore it, so `git status --porcelain`
+  stayed dirty and every timer run failed until the subagents ended.
+- Fix: `.gitignore` ignores `.claude/worktrees/` and `.claude/settings.local.json`. The live clone got the same
+  lines in `.git/info/exclude` so this fix itself could be pulled.
+- Prevention: the gitops dirty-clone check still fails loudly for real uncommitted edits. Agent scratch paths go in
+  `.gitignore`.
+- Related: complaint 20261215-062211-1a55
+
 ## D-20261215-2 ZFS ARC ceiling stuck at the gaming value (2 GiB) after gaming mode ended
 - Status: fixed
 - First seen: 2026-12-15

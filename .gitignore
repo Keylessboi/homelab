@@ -4,3 +4,6 @@ result-*
 *.key
 *.age
 __pycache__/
+# Claude Code agent worktrees and local settings (sessions working in the live clone)
+.claude/worktrees/
+.claude/settings.local.json
