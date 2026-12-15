@@ -57,7 +57,6 @@ let
       /run/secrets or sops files.
     - Gaming: if `homelab-gaming-mode status` shows active or a WolfSteam_* container runs, do no heavy work
       (big builds, VMs, GPU jobs, bulk disk scans); wait or ask.
-    - Games: only games the owner has the right to use; no cracked games, no DRM removal, no pirated repacks.
     - Public repos: no secrets, serials, public IPs, real names or content names in anything you push.
     - Problems you find on the server: report them with
       `sudo homelab-complaints add --source opencode --severity broken "<what, where>"` instead of fixing
