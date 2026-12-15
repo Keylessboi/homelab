@@ -13,6 +13,14 @@ APP="http://localhost:$APP_PORT"
 RESOLVE=(--resolve "localhost:$UI_PORT:127.0.0.1" --resolve "localhost:$APP_PORT:127.0.0.1")
 failed=0
 
+# jq: root's PATH on this host has none (D-20261215-60); fall back to the one in the Nix store.
+if ! command -v jq >/dev/null 2>&1; then
+  for j in /run/current-system/sw/bin/jq /nix/store/*-jq-*-bin/bin/jq /nix/store/*-jq-*/bin/jq; do
+    [[ -x $j ]] && { PATH="$(dirname "$j"):$PATH"; break; }
+  done
+fi
+command -v jq >/dev/null 2>&1 || { echo "FAIL  prereq: jq not found (nix shell nixpkgs#jq -c $0)"; echo "HOMELAB_RESULT failed=1"; exit 1; }
+
 ok()   { echo "PASS  $1: $2"; }
 bad()  { echo "FAIL  $1: $2"; failed=$((failed + 1)); }
 # val KEY: read a value from trial.env WITHOUT sourcing it (values contain a literal $).
@@ -30,11 +38,15 @@ done
 code=$(cu -o /dev/null -w '%{http_code}' "$UI/auth/v1/health" 2>/dev/null)
 [[ $code == 200 ]] && ok health "GET /auth/v1/health -> 200 through the loopback proxy" || bad health "GET /auth/v1/health -> ${code:-none}"
 
-# 1. OIDC discovery: reachable, issuer matches the public URL
+# 1. OIDC discovery: reachable, issuer matches the public URL. With PROXY_MODE=true Rauthy always builds its
+# URLs with https (it assumes TLS at the proxy), although the trial proxy itself speaks plain http: the issuer is
+# https://localhost:18444/auth/v1/ and only host and port are compared. (Browser flows therefore cannot work on the
+# trial, only on the production https instance; the scripted checks below do not follow these redirects.)
 disc=$(cu "$UI/.well-known/openid-configuration" 2>/dev/null)
 issuer=$(jq -r '.issuer // empty' <<<"$disc" 2>/dev/null)
 if [[ -n $issuer ]]; then
-  [[ $issuer == "$UI"* ]] && ok oidc.discovery "issuer $issuer" || bad oidc.discovery "issuer '$issuer' does not start with $UI"
+  [[ $issuer == "http://localhost:$UI_PORT/"* || $issuer == "https://localhost:$UI_PORT/"* ]] \
+    && ok oidc.discovery "issuer $issuer" || bad oidc.discovery "issuer '$issuer' is not localhost:$UI_PORT"
 else
   bad oidc.discovery "no issuer in /.well-known/openid-configuration"
 fi
@@ -51,7 +63,8 @@ done
 users=$(cu -H "Authorization: API-Key $api" "$UI/auth/v1/users" 2>/dev/null)
 jq -e --arg e "$(val TRIAL_USER_EMAIL)" 'any(.[]?; .email == $e)' <<<"$users" >/dev/null 2>&1 && ok user.test "test user exists" || bad user.test "test user not found via /auth/v1/users"
 
-# 3. forward auth, unauthenticated: must be sent to the login (302 with Location) or refused (401), never 200
+# 3. forward auth, unauthenticated: must be sent to the login (302 with Location, https because of PROXY_MODE)
+# or refused (401), never 200
 out=$(cu -o /dev/null -D - -w 'CODE=%{http_code}\n' "$APP/" 2>/dev/null)
 code=$(sed -n 's/^CODE=//p' <<<"$out")
 loc=$(grep -i '^location:' <<<"$out" | head -1 | tr -d '\r')
@@ -74,7 +87,7 @@ else
   code=$(cu -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" "$APP/bearer" 2>/dev/null)
   [[ $code == 200 ]] && ok fwd.auth "valid bearer token -> 200 ok" || bad fwd.auth "valid bearer token -> ${code:-none}"
   code=$(cu -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${tok}x" "$APP/bearer" 2>/dev/null)
-  [[ $code =~ ^(401|403)$ || $code == 302 ]] && ok fwd.badtoken "tampered token refused ($code)" || bad fwd.badtoken "tampered token -> ${code:-none}, expected a refusal"
+  [[ $code =~ ^(400|401|403)$ || $code == 302 ]] && ok fwd.badtoken "tampered token refused ($code)" || bad fwd.badtoken "tampered token -> ${code:-none}, expected a refusal"
 fi
 echo "INFO  the browser flow (login, then 200 'ok' on $APP/) needs a human or a browser: docs/rauthy-trial.md"
 

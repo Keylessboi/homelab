@@ -110,3 +110,18 @@ The trial does not answer D1 to D7 and none of them is needed to run it:
 - D5 how long Authentik stays read-only after the cutover,
 - D6 SMTP relay reuse for activation and recovery mail (the trial sends no mail),
 - D7 accept the single-maintainer risk (Rauthy) or choose Kanidm plus oauth2-proxy.
+
+## Result of the first run (2026-12-15)
+
+The trial is deployed and `scripts/rauthy-trial-setup.sh` ends with `failed=0`: the bootstrap files were applied on
+the first empty start (API key, two clients, test user), the password grant and the simple forward auth work, and
+the advanced forward auth redirects to the login. Notes from the run:
+
+- With `PROXY_MODE=true` Rauthy builds the issuer and all redirects with https
+  (`https://localhost:18444/auth/v1/`) even though the loopback proxy speaks plain http. The scripted checks accept
+  that; a browser login through the http tunnel therefore cannot complete. The interactive flow and the passkey are
+  tested on the production instance (`docs/authentik-replacement.md`, cutover runbook).
+- The discovery document is served at `/.well-known/openid-configuration` and at
+  `/auth/v1/.well-known/openid-configuration` (same content).
+- The verification script needs `jq`; root has none in PATH, the script finds one in the Nix store (D-20261215-60).
+- No reset of the trial is needed.

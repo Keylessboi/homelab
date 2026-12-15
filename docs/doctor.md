@@ -22,6 +22,23 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-60 Rauthy trial verification script: 8 FAIL although the trial was healthy
+- Status: fixed
+- First seen: 2026-12-15
+- Symptom: `scripts/rauthy-trial-setup.sh` gave 3 PASS and 8 FAIL (no issuer, endpoints missing, clients and test user
+  not found, forward auth token step failed).
+- Root cause: the bootstrap files WERE applied (journal: 1 API key, 2 clients, users migrated; the API key and the
+  password grant work). The script itself was wrong: root's PATH has no `jq`, so every jq-parsed check came out
+  empty. Two real mismatches behind that: with `PROXY_MODE=true` Rauthy builds issuer and redirects with https
+  (`https://localhost:18444/auth/v1/`) although the loopback proxy is plain http, and a tampered bearer token
+  gets HTTP 400 (not 401/403).
+- Fix: the script finds jq (PATH, system profile, Nix store) or fails with a clear prerequisite line; the issuer
+  check compares host and port and accepts https; 400 counts as a refusal. No trial reset is needed. Result: all
+  checks pass (failed=0).
+- Prevention: the script states its prerequisite explicitly; `docs/rauthy-trial.md` notes that the browser flow
+  cannot work on the http trial (https issuer), only on the production instance.
+- Related: D-20261213-5, D-20261215-1, docs/rauthy-trial.md
+
 ## D-20261215-40 slskr received no Soulseek search responses (peer port not forwarded), test on 6874
 - Status: mitigated
 - First seen: 2026-12-15
