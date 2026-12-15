@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-40 slskr received no Soulseek search responses (peer port not forwarded), test on 6874
+- Status: mitigated
+- First seen: 2026-12-15
+- Symptom: slskr was logged in to Soulseek but got no search responses and could not serve peers.
+- Root cause: slskr listened on 6875, but AirVPN forwards only 6874 (`openVPNPorts` in `vpn.nix`), which slskd held, so slskr was outbound-only.
+- Fix: test commit: `homelab.music.slskd.enable = false` (new option, the slskd unit is not defined, state and sops secrets kept) and slskr `listenPort = 6874`. Smoke test reports the slskd checks as WARN `off by design` while slskd is off (no false FAIL or complaint). Revert the commit to roll back (docs/slskr.md "Cutover and rollback").
+- Prevention: both services cannot bind 6874 (slskd is not defined); smoke checks `unit.slskr`, `vpn.proc.slskr`, `vpn.port.6874` cover the replacement.
+- Related: docs/slskr.md
+
 ## D-20261215-8 OpenCode agent had no homelab rules: escaped its limits and ran unmanaged services
 - Status: fixed
 - First seen: 2026-12-11

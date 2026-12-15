@@ -76,7 +76,12 @@ in
       soulseekLogin = true;
       soulseekUsernameFile = "/var/lib/homelab-trials/slskr/soulseek_username";
       soulseekPasswordFile = "/var/lib/homelab-trials/slskr/soulseek_password";
+      # CUTOVER TEST 2026-12-15 (revert this commit to roll back, docs/slskr.md): slskr takes the one AirVPN-forwarded
+      # Soulseek port so peers can reach it; slskd is not started (state and secrets kept).
+      listenPort = 6874;
     };
+
+    homelab.music.slskd.enable = false;
 
     virtualisation.podman.enable = true;
     virtualisation.oci-containers.backend = lib.mkDefault "podman";

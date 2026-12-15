@@ -77,3 +77,14 @@ users who share nothing), and the Octo/Tubifarry flows. The compat script exists
    alias). Download dir: move to `/tank/media/downloads/soulseek` (`SLSKR_DOWNLOADS_DIR`) so retention and beets keep
    working; update `scripts/smoke-test.sh` slskd checks and `vpn.nix` ports (6874 forward, 5041).
 4. Keep `/srv/apps/slskd` (and the slskd unit, disabled) for rollback until slskr has run cleanly for weeks.
+
+## Cutover test 2026-12-15 (slskr on port 6874, slskd stopped)
+Owner decision: in the maintenance window slskr takes the one forwarded Soulseek port and slskd is not started, to test
+search and a small download properly. `homelab.music.slskd.enable = false` (option in `slskd.nix`; the unit is not
+defined, `/srv/apps/slskd` and the `slskd/*` sops secrets are untouched) and `homelab.music.slskr.listenPort = 6874`
+(both set in `modules/apps/default.nix`). No new port is opened: 6874 was already in `openVPNPorts`, the web/API port
+stays 5041 (DNAT + LAN guard as before).
+- While slskd is off: Octo's Soulseek search/download fails (it still points at 5030), the cellarr Soulseek client fails
+  its test, `lidarr-slskd-stale-reaper` finds no client. The smoke test reports the slskd checks as WARN
+  `off by design` (`slskd_off` in `scripts/smoke-test.sh`), so nothing is filed.
+- Exact steps, pass/fail test and rollback: "Cutover and rollback" below.
