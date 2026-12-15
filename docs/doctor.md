@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-6 Gaming mode froze immich-machine-learning: worker timeout, SIGKILL and python core dumps
+- Status: fixed
+- First seen: 2026-12-11
+- Symptom: immich-machine-learning logged `CRITICAL WORKER TIMEOUT` and `Worker (pid) was sent SIGKILL! Perhaps out of
+  memory?` after nearly every game stream, with python/gunicorn core dumps (SIGABRT); immich-server logged "Unable to run job
+  handler (Ocr ...): Machine learning request failed for all URLs" for uploads made while it was frozen.
+- Root cause: gaming mode listed the unit in `pauseServices` and froze its cgroup (cgroup freezer). gunicorn's master
+  watches the worker heartbeat; after the thaw the heartbeat was hours old, so the master killed the worker (no memory
+  problem: MemoryPeak about 1.8 GB, no kernel OOM).
+- Fix: immich-machine-learning moved from `pauseServices` to `deprioritizeServices` (keeps running at CPU/IO weight 1, never
+  frozen), declared in modules/apps/immich.nix; docs/gaming.md updated.
+- Prevention: only batch jobs without a watchdog may be frozen (note in docs/gaming.md). The log-watcher `while-frozen`
+  rules for this unit become unused but are harmless.
+- Related: complaints about immich-machine-learning SIGKILL, gunicorn core dumps and immich-server upload job errors
+
 ## D-20261215-3 GitOps deploys blocked by an agent's work in the live clone
 - Status: fixed
 - First seen: 2026-12-15

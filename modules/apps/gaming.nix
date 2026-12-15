@@ -163,7 +163,6 @@ in
         "beets-import"
         "lidarr-search-sniper"
         "homelab-autofix"
-        "immich-machine-learning"
       ];
       description = ''
         Heavy background jobs (names without .service/.timer): while a stream runs their timer is

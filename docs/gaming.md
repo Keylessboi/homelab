@@ -162,8 +162,10 @@ polls Wolf's API every 5 s; the first session turns gaming mode on, the end of t
 - Heavy background jobs: their timers are stopped, running instances are **frozen** (cgroup
   freezer, nothing is killed, they resume where they were) and their CPU/IO weight is set to 1:
   `music-migration-transcode`, `music-opus-convert`, `homelab-storage-scan`, `beets-import`,
-  `homelab-autofix`, `immich-machine-learning` (list: `homelab.gaming.pauseServices`); the
+  `homelab-autofix` (list: `homelab.gaming.pauseServices`); the
   `octo-sonic` container is paused with `podman pause`.
+  `immich-machine-learning` is only deprioritized (lowest CPU/IO weight, `deprioritizeServices`), never frozen:
+  gunicorn kills a worker that was frozen longer than its timeout (D-20261215-3).
   Never touched: Vaultwarden, Authentik, immich-server, Notesnook, Navidrome, Postgres, and the
   music migration copy (`music-migration-rsync`).
 - CPU energy preference `performance` (`homelab-epp`), back to the previous value afterwards.

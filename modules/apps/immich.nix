@@ -89,6 +89,10 @@ in
     # with the gaming module's Wolf container, which only needs read-write on the same node.
     accelerationDevices = [ "/dev/dri/renderD128" ];
   };
+  # Gaming mode only lowers its CPU/IO weight and never freezes it: gunicorn kills a worker whose heartbeat
+  # stops for longer than its timeout, so every thaw gave WORKER TIMEOUT + SIGKILL + a python core dump
+  # (D-20261215-3). The list merges with the other modules' entries.
+  homelab.gaming.deprioritizeServices = [ "immich-machine-learning" ];
   users.users.${config.services.immich.user}.extraGroups = [ "render" "video" ];
 
   # OAuth client secret: extracted from the migrated immich.json (sops) into a root-only file
