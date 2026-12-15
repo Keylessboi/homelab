@@ -9,6 +9,19 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261214-4 sudo audit line of the God Mode agent filed as an error
+- Status: fixed
+- First seen: 2026-12-14
+- Symptom: log-watcher issue for `godmode-opencode.service`: a line "dev : PWD=/srv/dev ; USER=root ; COMMAND=ssh ...".
+- Root cause: sudo logs every allowed command (priority notice) into the journal of the calling unit. The God Mode
+  agent ran a remote command whose text contained a `grep -iE "...|ERROR|..."` pattern, and the bare word ERROR matched
+  the watcher's `ERR_PATTERNS`. Not an error: the service was active and nothing failed.
+- Fix: `modules/base/log-watcher/ignore.txt` ignores sudo's allowed-command audit form (`<user> : [TTY=.. ;] PWD=.. ;
+  USER=.. ; COMMAND=..`). Denials ("command not allowed", "incorrect password attempts") have a reason before TTY/PWD
+  and are still reported.
+- Prevention: regex tested against allowed and denied samples; `homelab-log-watcher --dry-run --since -3h` files nothing.
+- Related: complaint 20261214-211054-ca7b, docs/log-watcher.md
+
 ## D-YYYYMMDD-N <short title>
 - Status: open | fixed | mitigated | wontfix
 - First seen: YYYY-MM-DD

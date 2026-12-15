@@ -90,3 +90,10 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # problem, retried by the nightly job, not fixable by config. A broken libvips would hit every asset and
 # other job types too; a dead server still shows as a failed or restarting immich-server.service.
 ^immich-server\.service: .*Unable to run job handler \(AssetGenerateThumbnails\): Error: (Input file contains unsupported image format|VipsJpeg: premature end of JPEG image)
+
+# sudo's audit record of a command that was allowed and run ("<user> : [TTY=.. ;] PWD=.. ; USER=.. ; COMMAND=..",
+# priority notice). It lands in the calling unit's journal (e.g. the God Mode agent in godmode-opencode.service)
+# and the command text itself can contain words like ERROR (a grep pattern), which matched ERR_PATTERNS. Only the
+# allowed form: a denial ("<user> : command not allowed ; ..." / "N incorrect password attempts ; ...") has a
+# reason before TTY/PWD and is still reported.
+^[^:]+: [a-z_][a-z0-9_.-]* : (?:TTY=\S+ ; )?PWD=[^;]* ; USER=\S+ ; (?:ENV=[^;]* ; )?COMMAND=
