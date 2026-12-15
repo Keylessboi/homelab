@@ -155,6 +155,15 @@ def enter(manual_hours=None):
     print("gaming mode on:", json.dumps({k: v for k, v in st.items() if k != "active"}))
 
 
+def boot_arc_max():
+    """The ARC ceiling set at boot (zfs.zfs_arc_max= on the kernel command line, modules/base/zfs.nix)."""
+    try:
+        m = re.search(r"zfs\.zfs_arc_max=(\d+)", open("/proc/cmdline").read())
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
 def leave():
     st = load_state()
     if not st.get("active"):
@@ -169,10 +178,13 @@ def leave():
         sh("systemctl", "start", t)
     if st.get("epp_orig"):
         set_epp(st["epp_orig"])
-    if "arc_orig" in st:
+    # Restore the boot value, not just what enter() saw: if one leave was ever missed, the value it
+    # saw was already the gaming ceiling and the ARC stayed at 2 GiB for days (2026-12-15).
+    arc_target = boot_arc_max() or st.get("arc_orig")
+    if arc_target:
         try:
             with open(ARC_PARAM, "w") as f:
-                f.write(str(st["arc_orig"]))
+                f.write(str(arc_target))
         except Exception as e:
             print(f"arc restore: {e}", file=sys.stderr)
     # Keep when the session ran and what was frozen: the log watcher ignores errors that a

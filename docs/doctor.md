@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-2 ZFS ARC ceiling stuck at the gaming value (2 GiB) after gaming mode ended
+- Status: fixed
+- First seen: 2026-12-15
+- Symptom: `zfs_arc_max` was 2 GiB with gaming mode off (smoke WARN `zfs.arc-cap`, owner complaint "ZFS's cap is low");
+  the boot value is 8 GiB.
+- Root cause: `homelab-gaming` restored the ceiling to the value it read when gaming mode switched on. Once a restore
+  was missed, the next session read 2 GiB as the "original" (and the enter step skips saving it when the current
+  value is not above the gaming target), so every later exit left it at 2 GiB.
+- Fix: leave() restores the boot value from `zfs.zfs_arc_max=` on the kernel command line (falls back to the saved
+  value); runtime value reset to 8 GiB by hand.
+- Prevention: smoke check `zfs.arc-cap` (already reports a wrong ceiling).
+- Related: complaints 20261215-061742-289d, the `zfs.arc-cap` smoke issue
+
 ## D-20261215-1 CrowdSec could not read the Rauthy trial access logs
 - Status: fixed
 - First seen: 2026-12-15
