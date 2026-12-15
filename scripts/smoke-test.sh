@@ -170,6 +170,11 @@ timer_check() {
   local name=$1 unit=$2 max=$3 en act res last age
   en=$(systemctl is-enabled "$unit.timer" 2>/dev/null); act=$(systemctl is-active "$unit.timer" 2>/dev/null)
   if [[ $act != active ]]; then fail "$name" "$unit.timer is ${act:-missing} (enabled: ${en:-no})"; return; fi
+  # A run in progress is fresh: its exit timestamp is still the previous run's (e.g. right after a gaming pause).
+  if [[ $(sd "$unit.service" ActiveState) == activating ]]; then
+    last=$(sd "$unit.service" ExecMainStartTimestamp); age=$(( now - $(epoch "$last" || echo "$now") ))
+    pass "$name" "timer active, run in progress (started $(human_age $age) ago)"; return
+  fi
   res=$(sd "$unit.service" Result)
   last=$(sd "$unit.service" ExecMainExitTimestamp)
   [[ -z $last ]] && last=$(sd "$unit.service" InactiveEnterTimestamp)

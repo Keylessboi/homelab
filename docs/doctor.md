@@ -22,6 +22,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261214-2 Smoke test called a running timer job stale after a gaming pause
+- Status: fixed
+- First seen: 2026-12-14
+- Symptom: smoke WARN `timer.music-opus-convert`: "last run 2h ago (expected within 2h)" right after a game stream ended.
+- Root cause: gaming mode stops the timers of its `pauseServices` jobs while a stream runs (here about 2 h). When the
+  stream ended, the timer started a conversion at once, and the scheduled smoke run checked while it was still running.
+  `timer_check` read `ExecMainExitTimestamp`, which still held the previous run's exit time, so the age was just over 2 h.
+- Fix: `timer_check` in `scripts/smoke-test.sh` reports a oneshot service that is still `activating` as PASS
+  ("run in progress") with its start time.
+- Prevention: covers every `timer_check` job, not only this one.
+- Related: complaint 20261214-204151-41b7, `modules/apps/gaming.nix` (`pauseServices`)
+
 ## D-20261214-1 Leakwatch flagged Authentik server as oversize
 - Status: fixed
 - First seen: 2026-12-14
