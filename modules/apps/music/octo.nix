@@ -14,6 +14,7 @@ let
   domain = config.homelab.apps.domain;
   nsAddr = config.vpnNamespaces.airvpn.namespaceAddress;
   user = "1000:1001";
+  hasMornye = config.homelab.music.mornye.enable;
   unitDeps = {
     after = [ "podman-network-${l.netName}.service" ];
     requires = [ "podman-network-${l.netName}.service" ];
@@ -23,11 +24,11 @@ let
 in
 {
   # Groups: octo (NAVIDROME_USER/NAVIDROME_PASS = the Navidrome admin Octo uses, LASTFM_API_KEY exist;
-  # NTFY_URL added by hand), lidarr-api (LIDARR_API_KEY = the cellarr API key) and slskd
-  # (SLSKD_WEB_USERNAME/SLSKD_WEB_PASSWORD, the slskd web login).
+  # NTFY_URL added by hand), slskd (SLSKD_WEB_USERNAME/SLSKD_WEB_PASSWORD, the slskd web login),
+  # mornye (WEB_TOKEN, declared in mornye.nix; shared with Octo's Spotiflac client).
   sops.secrets = lib.genAttrs [
     "octo/NAVIDROME_USER" "octo/NAVIDROME_PASS" "octo/LASTFM_API_KEY" "octo/NTFY_URL"
-    "slskd/SLSKD_WEB_USERNAME" "slskd/SLSKD_WEB_PASSWORD" "lidarr-api/LIDARR_API_KEY"
+    "slskd/SLSKD_WEB_USERNAME" "slskd/SLSKD_WEB_PASSWORD"
   ] (_: { });
   sops.templates."octo.env" = {
     restartUnits = [ "podman-octo.service" ];
@@ -36,9 +37,10 @@ in
       Subsonic__AdminPassword=${config.sops.placeholder."octo/NAVIDROME_PASS"}
       Soulseek__Username=${config.sops.placeholder."slskd/SLSKD_WEB_USERNAME"}
       Soulseek__Password=${config.sops.placeholder."slskd/SLSKD_WEB_PASSWORD"}
-      Lidarr__ApiKey=${config.sops.placeholder."lidarr-api/LIDARR_API_KEY"}
       LastFm__ApiKey=${config.sops.placeholder."octo/LASTFM_API_KEY"}
       Notifications__NtfyUrl=${config.sops.placeholder."octo/NTFY_URL"}
+    '' + lib.optionalString hasMornye ''
+      Spotiflac__Token=${config.sops.placeholder."mornye/WEB_TOKEN"}
     '';
   };
 
@@ -56,30 +58,35 @@ in
         Subsonic__AutoDetectDownloadPath = "false";
         Subsonic__DownloadSource = "Soulseek";
         Subsonic__FolderStructure = "Organized";
-        Subsonic__HeartDownloadSources__0__Source = "YouTube";
+        # Lossless first: Soulseek (FLAC preferred) -> Mornye (Spotiflac__Placement
+        # AfterSoulseek) -> YouTube (lossy Opus last resort, songs only).
+        Subsonic__HeartDownloadSources__0__Source = "Soulseek";
         Subsonic__HeartDownloadSources__0__SongEnabled = "true";
-        Subsonic__HeartDownloadSources__0__AlbumEnabled = "false";
-        Subsonic__HeartDownloadSources__1__Source = "Lidarr";
+        Subsonic__HeartDownloadSources__0__AlbumEnabled = "true";
+        Subsonic__HeartDownloadSources__1__Source = "YouTube";
         Subsonic__HeartDownloadSources__1__SongEnabled = "true";
-        Subsonic__HeartDownloadSources__1__AlbumEnabled = "true";
-        Subsonic__HeartDownloadSources__2__Source = "Soulseek";
-        Subsonic__HeartDownloadSources__2__SongEnabled = "true";
-        Subsonic__HeartDownloadSources__2__AlbumEnabled = "true";
+        Subsonic__HeartDownloadSources__1__AlbumEnabled = "false";
+        # Subsonic__HeartDownloadSources__2__Source = "Lidarr";  # retired: cellarr/Lidarr
         GeneratedPlaylists__LikedSongsMax = "5000";
         Library__DownloadPath = "/music";
         Soulseek__BaseUrl = "http://slskd.downloads.svc.cluster.local:5030";
         Soulseek__PreferredExtension = "flac";
         Soulseek__SearchWaitSeconds = "30";
-        Lidarr__BaseUrl = "http://lidarr.lidarr.svc.cluster.local:8686";
-        Lidarr__RootFolderPath = "/data/media/music";
-        Lidarr__QualityProfileId = "1";
-        Lidarr__MetadataProfileId = "1";
         YouTube__ShimUrl = "http://octo-yt-dlp-shim.downloads.svc.cluster.local:8080";
         Notifications__NotifyDownloadStarted = "false";
         Notifications__NotifyDownloadCompleted = "true";
         Notifications__NotifyDownloadFailed = "true";
         Notifications__NotifyAlbumCompleted = "true";
         Notifications__NotifyLosslessFallback = "false";
+      } // lib.optionalAttrs hasMornye {
+        Spotiflac__Enabled = "true";
+        Spotiflac__Url = "http://mornye:8000";
+        Spotiflac__Quality = "LOSSLESS";
+        Spotiflac__Services = "";
+        Spotiflac__Folder = "";
+        Spotiflac__Placement = "AfterSoulseek";
+        Spotiflac__TimeoutSeconds = "600";
+        Spotiflac__AtOnce = "2";
       };
       environmentFiles = [ config.sops.templates."octo.env".path ];
       volumes = [
@@ -88,7 +95,7 @@ in
         "/srv/apps/octo/config:/app/config"
       ];
       ports = [ "127.0.0.1:5274:8080" ];
-      dependsOn = [ "octo-yt-dlp-shim" ];
+      dependsOn = [ "octo-yt-dlp-shim" ] ++ lib.optional hasMornye "mornye";
       extraOptions = [
         "--network=${l.netName}"
         "--network-alias=octo.downloads.svc.cluster.local"

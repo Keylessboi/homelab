@@ -171,13 +171,26 @@ in
       // lib.genAttrs [ "podman-octo" "podman-octo-sonic" ] (_: {
         after = [ "music-migration-mounts.service" "music-dataset.service" ];
         requires = [ "music-migration-mounts.service" "music-dataset.service" ];
-      });
+      })
+      // lib.optionalAttrs config.homelab.music.mornye.enable {
+        podman-mornye = {
+          after = [ "music-migration-mounts.service" "music-dataset.service" ];
+          requires = [ "music-migration-mounts.service" "music-dataset.service" ];
+        };
+      };
 
-    virtualisation.oci-containers.containers.octo.volumes = lib.mkForce [
-      "${staging}:/music"
-      "/tank/media:/data"
-      "/srv/apps/octo/config:/app/config"
-    ];
+    virtualisation.oci-containers.containers = {
+      octo.volumes = lib.mkForce [
+        "${staging}:/music"
+        "/tank/media:/data"
+        "/srv/apps/octo/config:/app/config"
+      ];
+    } // lib.optionalAttrs config.homelab.music.mornye.enable {
+      mornye.volumes = lib.mkForce [
+        "${staging}:/music"
+        "/srv/apps/mornye/data:/data"
+      ];
+    };
 
     systemd.timers = lib.genAttrs writerTimers (_: { wantedBy = lib.mkForce [ ]; });
   };
