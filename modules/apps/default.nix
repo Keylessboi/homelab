@@ -25,6 +25,7 @@ in
     ./music/slskd.nix
     ./music/slskr.nix
     ./music/cellarr.nix
+    ./music/mornye.nix
     ./music/octo.nix
     ./music/qui.nix
     ./music/reapers.nix
