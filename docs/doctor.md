@@ -72,6 +72,8 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
   1000 ms).
 - Fix: Octo setting `Subsonic.SearchLastFmWaitMs = 1` in /srv/apps/octo/config/settings.json (hot-reloaded, no
   restart; settings.json outranks the environment). Searches now take their outside songs from Deezer.
+  Second cause, 2026-12-16: apps that ask for 12 songs or fewer (type-as-you-go search) only get library songs
+  (`SearchLibraryOnlyUpTo`, default 12); set `Subsonic.SearchLibraryOnlyUpTo = 0` the same way.
 - Prevention: none yet; Last.fm radio/discovery stay broken until the key is replaced or Last.fm is dropped
   (owner decision, complaint 20261213-032222-aac2). If the settings file is reset, set the key again.
 - Related: docs/doctor.md D-20261215 entries; Octo README "Configuration sources"
