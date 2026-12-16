@@ -125,6 +125,10 @@ in
         RP_ORIGIN = "https://${host}:443";
         RP_NAME = "Homelab";
         OPEN_USER_REG = "false";
+        # Owner decision 2026-12-16: no passkeys. Rauthy otherwise forces MFA (a passkey) on admin accounts, which would lock
+        # the admin UI. The admin login is then password-only (the random bootstrap password or one the owner sets); the
+        # rate limit and CrowdSec on this vhost still apply. Passkeys can be added later and this set back to true.
+        ADMIN_FORCE_MFA = "false";
         # Embedded Hiqlite, single node, everything on loopback (default listen address is 0.0.0.0).
         HIQLITE = "true";
         HQL_NODE_ID = "1";
