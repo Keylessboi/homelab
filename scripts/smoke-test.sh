@@ -178,6 +178,19 @@ timer_check() {
   res=$(sd "$unit.service" Result)
   last=$(sd "$unit.service" ExecMainExitTimestamp)
   [[ -z $last ]] && last=$(sd "$unit.service" InactiveEnterTimestamp)
+  # After a reboot systemd has forgotten the previous runs: take the last one from the journal (PID 1's
+  # "Deactivated successfully" / "Failed with result" messages, across boots).
+  if [[ -z $last ]]; then
+    local jl jts jmid
+    jl=$(journalctl -q --no-pager -n 1 -o export _PID=1 UNIT="$unit.service" \
+           MESSAGE_ID=7ad2d189f7e94e70a38c781354912448 MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c 2>/dev/null \
+         | grep -aE '^(__REALTIME_TIMESTAMP|MESSAGE_ID)=')
+    jts=$(sed -n 's/^__REALTIME_TIMESTAMP=//p' <<<"$jl"); jmid=$(sed -n 's/^MESSAGE_ID=//p' <<<"$jl")
+    if [[ -n $jts ]]; then
+      last="@$(( jts / 1000000 ))"
+      [[ $jmid == d9b373ed55a64feb8242e02dbe79a49c ]] && res=failed || res=success
+    fi
+  fi
   if [[ $res != success && $res != exec-condition && -n $res ]]; then fail "$name" "last run result: $res"; return; fi
   if [[ -z $last ]]; then warn "$name" "timer active but service never ran yet (next: $(sd "$unit.timer" NextElapseUSecRealtime))"; return; fi
   age=$(( now - $(epoch "$last" || echo "$now") ))

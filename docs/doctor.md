@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261216-1 Smoke test says backup timers "never ran yet" after every reboot
+- Status: fixed
+- First seen: 2026-12-16
+- Symptom: smoke WARN `backup.timer.authentik` (and immich, vaultwarden): "timer active but service never ran yet",
+  although the 02:30 dumps finished successfully that night.
+- Root cause: the nightly update rebooted at 03:32. `timer_check` in `scripts/smoke-test.sh` reads the last run
+  from `systemctl show` (ExecMainExitTimestamp / InactiveEnterTimestamp), which systemd keeps in memory only, so
+  every once-a-day timer looks like it never ran until its next run after a reboot.
+- Fix: `timer_check` falls back to the journal (PID 1's success / failure messages for the unit, across boots) for
+  the last run time and result when systemd has no state for the current boot.
+- Prevention: the check still WARNs when the journal has no run at all, and FAILs if the last journaled run failed.
+- Related: complaint 20261216-034930-e590
+
 ## D-20261215-43 slskr is not a drop-in for slskd yet: transfer states differ from slskd's
 - Status: open
 - First seen: 2026-12-16
