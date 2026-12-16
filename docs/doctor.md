@@ -22,6 +22,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261216-2 Smoke test warns about a missing Rauthy backup on a fresh instance
+- Status: fixed
+- First seen: 2026-12-16
+- Symptom: smoke WARN `rauthy.backup`: "no Hiqlite backup younger than 2 days" right after Rauthy was enabled.
+- Root cause: the dataset `rpool/apps/rauthy` was created at 03:15, after that night's 02:30 Hiqlite backup slot;
+  the backup cron had started (`hiqlite::backup: Backup cron task started`) but had not had a slot yet. The check had
+  no grace period for a new instance.
+- Fix: `rauthy.backup` in `scripts/smoke-test.sh` passes (with a note) while the dataset is younger than the 2-day
+  window and still WARNs after that if no backup file exists.
+- Prevention: a missing backup on an instance older than 2 days is still reported.
+- Related: complaint 20261216-035007-e016
+
 ## D-20261216-1 Smoke test says backup timers "never ran yet" after every reboot
 - Status: fixed
 - First seen: 2026-12-16

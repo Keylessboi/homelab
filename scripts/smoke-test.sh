@@ -1114,7 +1114,11 @@ sec_rauthy() {
   a=$(snap_age tank/replicas/rpool/apps/rauthy); [[ -z $a ]] && fail rauthy.replica "no replicated snapshot (syncoid)" || { (( a > 10800 )) && warn rauthy.replica "newest replicated snapshot $(human_age $a) old" || pass rauthy.replica "newest replicated snapshot $(human_age $a) old"; }
   # Rauthy's own nightly Hiqlite backup (02:30) inside the dataset
   d=$(find /srv/apps/rauthy/data/state_machine/backups -name 'backup_node_*' -mtime -2 2>/dev/null | wc -l)
-  (( d > 0 )) && pass rauthy.backup "$d Hiqlite backup file(s) from the last 2 days" || warn rauthy.backup "no Hiqlite backup younger than 2 days in /srv/apps/rauthy/data/state_machine/backups (nightly 02:30; new instance?)"
+  # a fresh instance has had no 02:30 run yet: no WARN while the dataset is younger than the 2-day window
+  a=$(zfs get -H -p -o value creation rpool/apps/rauthy 2>/dev/null); a=$(( now - ${a:-0} ))
+  if (( d > 0 )); then pass rauthy.backup "$d Hiqlite backup file(s) from the last 2 days"
+  elif (( a < 172800 )); then pass rauthy.backup "no Hiqlite backup yet; rpool/apps/rauthy is only $(human_age $a) old (first nightly 02:30 run pending)"
+  else warn rauthy.backup "no Hiqlite backup younger than 2 days in /srv/apps/rauthy/data/state_machine/backups (nightly 02:30; check journalctl -u podman-rauthy for hiqlite::backup)"; fi
   # mail: Rauthy logs a warning when the relay cannot be used
   n=$(journalctl -u podman-rauthy --since -24h --no-pager 2>/dev/null | grep -ciE 'smtp.*(error|fail|refused)|cannot send out any E-Mails')
   (( ${n:-0} == 0 )) && pass rauthy.smtp "no SMTP errors in the last 24 h" || warn rauthy.smtp "$n SMTP error line(s) in the last 24 h (journalctl -u podman-rauthy; relay credentials reused from Vaultwarden)"
