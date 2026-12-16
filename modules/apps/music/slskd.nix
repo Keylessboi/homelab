@@ -3,20 +3,7 @@
 # imported by MOVE (see retention.nix for the cleanup of anything left behind).
 # The web UI is not published on a public hostname (it never was); use the host port 5030.
 { config, lib, ... }:
-let
-  cfg = config.homelab.music.slskd;
-in
 {
-  # TEST 2026-12-15 (docs/slskr.md "Cutover and rollback"): false = the slskd unit is not defined at all, so it
-  # cannot bind 6874 (slskr takes it). State (/srv/apps/slskd), sops secrets and tmpfiles stay untouched.
-  options.homelab.music.slskd.enable = lib.mkOption {
-    type = lib.types.bool;
-    default = true;
-    description = "Run slskd. false = no slskd unit (the slskr trial owns the Soulseek port 6874); state and secrets are kept.";
-  };
-
-  config = lib.mkMerge [
-  {
   # Group slskd: SLSKD_USERNAME / SLSKD_PASSWORD are the Soulseek network login (the old
   # cluster secret slskd/username,password); SLSKD_WEB_USERNAME / SLSKD_WEB_PASSWORD are the
   # web UI/API login Octo uses (copied from Octo's old settings); SLSKD_API_KEY.
@@ -27,7 +14,7 @@ in
   sops.templates."slskd.env" = {
     owner = "media";
     group = "media";
-    restartUnits = lib.optional cfg.enable "slskd.service";
+    restartUnits = [ "slskd.service" ];
     content = ''
       SLSKD_USERNAME=${config.sops.placeholder."slskd/SLSKD_WEB_USERNAME"}
       SLSKD_PASSWORD=${config.sops.placeholder."slskd/SLSKD_WEB_PASSWORD"}
@@ -37,8 +24,6 @@ in
     '';
   };
 
-  }
-  (lib.mkIf cfg.enable {
   services.slskd = {
     enable = true;
     user = "media";
@@ -81,8 +66,6 @@ in
     };
     unitConfig.RequiresMountsFor = [ "/srv/apps/slskd" "/srv/scratch" "/tank/media" ];
   };
-  })
-  {
 
   systemd.tmpfiles.settings."10-slskd" = {
     # The restore left the media tree parents root:root 0700, so the media user could not even
@@ -93,6 +76,4 @@ in
     "/srv/scratch/slskd-incomplete".d = { user = "media"; group = "media"; mode = "0750"; };
     "/tank/media/downloads/soulseek".d = { user = "media"; group = "media"; mode = "0775"; };
   };
-  }
-  ];
 }

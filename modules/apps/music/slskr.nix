@@ -132,7 +132,7 @@ in
     };
     package = lib.mkOption { type = lib.types.package; readOnly = true; default = pkg; };
     webPort = lib.mkOption { type = lib.types.port; default = 5041; description = "Web UI / API port inside the namespace (slskd uses 5030; 5031 is slskr's own default HTTPS port, so avoid it)."; };
-    listenPort = lib.mkOption { type = lib.types.port; default = 6875; description = "Soulseek peer port inside the namespace (slskd uses 6874). Only 6874 is forwarded at AirVPN (openVPNPorts in vpn.nix), so peers reach slskr only with listenPort = 6874, which needs homelab.music.slskd.enable = false."; };
+    listenPort = lib.mkOption { type = lib.types.port; default = 6875; description = "Soulseek peer port inside the namespace (slskd uses 6874). Only outbound works unless the owner forwards it at AirVPN and adds it to openVPNPorts."; };
     webUsername = lib.mkOption { type = lib.types.str; default = "slskr"; };
     apiKeyCidr = lib.mkOption {
       type = lib.types.str;

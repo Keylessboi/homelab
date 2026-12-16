@@ -118,10 +118,6 @@ MIG_OFF_RE='^(ctr\.(cellarr|cellarr-sidecar|lidarr-downloader)|cellarr\..*|beets
 # During the music migration the library writers/stack are off by design: report them as WARN "off by design"
 # (never an issue), not FAIL; warn() does the same so e.g. cellarr.health HTTP 000 or old reaper log lines are not filed.
 fail() { if (( MIG )) && [[ $1 =~ $MIG_OFF_RE ]]; then emit WARN "$1" "off by design during music migration: ${*:2}"; else emit FAIL "$@"; fi; }; warn() { if (( MIG )) && [[ $1 =~ $MIG_OFF_RE ]]; then emit WARN "$1" "off by design during music migration: ${*:2}"; else emit WARN "$@"; fi; }; skip() { emit SKIP "$@"; }
-# slskd is stopped by design while the slskr cutover test runs (docs/slskr.md "Cutover and rollback"): no slskd
-# unit and nothing on 5030 inside the namespace. After the cutover slskr itself listens on 5030 (then not "off").
-slskd_off() { ! systemctl cat slskd.service >/dev/null 2>&1 && ! ip netns exec "$NS" ss -H -tln 2>/dev/null | awk '{print $4}' | grep -qE ':5030$'; }
-SLSKD_OFF_MSG="off by design: slskd is stopped for the slskr cutover test (docs/slskr.md), slskr holds the Soulseek port"
 hdr() { CUR_SEC=$1; printf '\n'; c 1; printf '== %s ==\n' "$1"; c 0; }
 want() { [[ -z $ONLY ]] || [[ ,$ONLY, == *,$1,* ]]; }
 
@@ -570,12 +566,8 @@ sec_apps() {
   hdr "Apps (modules/apps)"
   local u c st
   for u in $NATIVE_UNITS; do
-    s=$(systemctl is-active "$u" 2>/dev/null)
-    if [[ $s == active ]]; then pass "unit.$u" active
-    elif [[ $u == slskd ]] && slskd_off; then warn "unit.$u" "$SLSKD_OFF_MSG"
-    else fail "unit.$u" "${s:-not found}"; fi
+    s=$(systemctl is-active "$u" 2>/dev/null); [[ $s == active ]] && pass "unit.$u" active || fail "unit.$u" "${s:-not found}"
   done
-  if slskd_off; then [[ $(systemctl is-active slskr 2>/dev/null) == active ]] && pass unit.slskr "active (replaces slskd during the cutover test)" || fail unit.slskr "slskd is off but slskr is not active: no Soulseek client at all"; fi
   for c in $CONTAINERS; do
     s=$(systemctl is-active "podman-$c" 2>/dev/null); read -r st rc <<<"$(cstate "$c")"
     if [[ $s == active && $st == running ]]; then (( ${rc:-0} > 5 )) && warn "ctr.$c" "running but restarted $rc times" || pass "ctr.$c" "running (restarts: ${rc:-0})"
@@ -736,7 +728,7 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
     code=$(hc "$B" "$CL/api/v1/downloadclient/testall" "$H" -X POST -H 'Content-Type: application/json' -d '{}')
     if [[ $code == 200 || $code == 400 ]]; then
       tot=$(jq 'length' "$B" 2>/dev/null); badc=$(jq '[.[]? | select(.isValid==false)] | length' "$B" 2>/dev/null)
-      [[ ${tot:-0} -gt 0 && ${badc:-1} == 0 ]] && pass cellarr.clients "all $tot download clients test healthy (qBittorrent/slskd through the VPN ns)" || { if slskd_off; then warn cellarr.clients "$SLSKD_OFF_MSG ($badc of ${tot:-0} download clients failing, the Soulseek one is expected)"; else fail cellarr.clients "$badc of ${tot:-0} download clients failing: $(jq -r '[.[]? | select(.isValid==false) | .id|tostring]|join(",")' "$B" 2>/dev/null)"; fi; }
+      [[ ${tot:-0} -gt 0 && ${badc:-1} == 0 ]] && pass cellarr.clients "all $tot download clients test healthy (qBittorrent/slskd through the VPN ns)" || fail cellarr.clients "$badc of ${tot:-0} download clients failing: $(jq -r '[.[]? | select(.isValid==false) | .id|tostring]|join(",")' "$B" 2>/dev/null)"
     else warn cellarr.clients "downloadclient/testall HTTP $code: TODO verify endpoint in cellarr"; fi
     code=$(hc "$B" "$CL/api/v1/queue/status" "$H"); [[ $code == 200 ]] && { er=$(jq -r '(.errors // 0) + (.unknownErrors // 0)' "$B"); [[ $er == 0 ]] && pass cellarr.queue "import queue has no errors" || warn cellarr.queue "$er queue items in error state (stuck imports?)"; }
   else warn cellarr.status "TODO: lidarr-api/LIDARR_API_KEY not readable"; fi
@@ -776,9 +768,6 @@ data = \"{\\\"size\\\":1,\\\"type\\\":\\\"IMAGE\\\"}\"")
   else warn qbit.login "TODO: qbittorrent-webui/QBITTORRENT_PASSWORD not readable"; [[ $code != 000 ]] && pass qbit.http "WebUI answers (HTTP $code)" || fail qbit.http "no answer at $QB"; fi
 
   # ---- slskd (slskd.nix)
-  if slskd_off; then
-    warn slskd.health "$SLSKD_OFF_MSG"; warn slskd.api "$SLSKD_OFF_MSG"
-  else
   local SL=http://$NS_ADDR:5030 su sp sk
   code=$(hc "$B" "$SL/health"); [[ $code == 200 ]] && pass slskd.health "/health 200" || warn slskd.health "/health HTTP $code"
   tokh=""
@@ -795,7 +784,6 @@ data = \"{\\\"username\\\":\\\"$(cq "$su")\\\",\\\"password\\\":\\\"$(cq "$sp")\
       [[ $cn == true && $lg == true ]] && pass slskd.soulseek "connected and logged in to the Soulseek server ($stt)" || fail slskd.soulseek "Soulseek state: $stt (connected=$cn loggedIn=$lg)"
     else fail slskd.api "API HTTP $code (web login / API key)"; fi
   else warn slskd.api "TODO: could not authenticate to the slskd API (secrets slskd/*)"; fi
-  fi
 
   # ---- FlareSolverr, beets
   code=$(hc "$B" "http://127.0.0.1:8191/health"); [[ $code == 200 ]] && pass flaresolverr.health "/health 200" || fail flaresolverr.health "HTTP $code"
@@ -865,7 +853,6 @@ sec_vpn() {
   # processes
   local u pid cg bad
   for u in qbittorrent slskd; do
-    [[ $u == slskd ]] && slskd_off && u=slskr   # the Soulseek client during the slskr cutover test
     pid=$(sd "$u" MainPID)
     if [[ -z $pid || $pid == 0 ]]; then fail "vpn.proc.$u" "service not running"; continue; fi
     cg=$(sd "$u" ControlGroup); bad=0; tot=0
@@ -874,7 +861,7 @@ sec_vpn() {
     done
     (( tot > 0 && bad == 0 )) && pass "vpn.proc.$u" "all $tot processes run inside $NS (net ns inode $(readlink /proc/$pid/ns/net | tr -dc 0-9))" || fail "vpn.proc.$u" "$bad of $tot processes NOT in $NS (host ns inode $(readlink /proc/self/ns/net | tr -dc 0-9))"
   done
-  ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ':8080$' && ns_exec ss -H -tlnp | awk '{print $4}' | grep -qE ':(5030|5041)$' && pass vpn.listen "qBittorrent 8080 and the Soulseek client (slskd 5030, or slskr 5041/5030) listen inside $NS" || fail vpn.listen "expected listeners 8080 and 5030 (slskr: 5041) not found inside $NS"
+  ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ':8080$' && ns_exec ss -H -tlnp | awk '{print $4}' | grep -qE ':5030$' && pass vpn.listen "qBittorrent 8080 and slskd 5030 listen inside $NS" || fail vpn.listen "expected listeners 8080/5030 not found inside $NS"
   ss -H -tlnp | grep -v '"crowdsec"' | awk '{print $4}' | grep -qE ':(8080|5030)$' && warn vpn.host-listen "something listens on host port 8080/5030 outside the namespace (portMappings DNAT is normal; a real listener is not)" || pass vpn.host-listen "no host-namespace listener on 8080/5030"
   for p in 42399 6874; do
     ns_exec ss -H -tlnp 2>/dev/null | awk '{print $4}' | grep -qE ":$p\$" && pass "vpn.port.$p" "forwarded port $p listening inside $NS" || warn "vpn.port.$p" "nothing listening on $p inside $NS"

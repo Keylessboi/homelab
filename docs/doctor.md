@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261215-43 slskr is not a drop-in for slskd yet: transfer states differ from slskd's
+- Status: open
+- First seen: 2026-12-16
+- Symptom: with slskr on the forwarded Soulseek port 6874 (D-20261215-40) searches find 97 to 181 peers and a small
+  download completes, but the transfer state API says `Completed` where slskd says `Completed, Succeeded`, and a
+  cancelled transfer shows `Cancelled` where slskd says `Completed, Cancelled`.
+- Root cause: slskr 0.2.108 (pre-1.0) does not use slskd's flag-style state strings; no setting changes this. Octo and
+  the cellarr Slskd client decide success by the `Succeeded` flag of the state, so with slskr every Soulseek download
+  would count as failed (and a cancelled one would never look finished), and Octo would fall back to YouTube.
+- Fix: none in this repo. Rolled back on 2026-12-16 (slskd runs again on 6874; slskr stays as the outbound-only trial
+  on 6875). `scripts/slskr-cutover-test.sh` (search, one small free download, API shapes) stays for the next try.
+- Prevention: re-run the script when slskr is updated; a cutover also needs a state-string check against Octo's and
+  cellarr's readers (or an upstream fix / a compatibility shim). A second forwarded port would allow running both.
+- Related: docs/slskr.md, D-20261215-40
+
 ## D-20261215-9 Octo found nothing outside the library: Last.fm rejects the key, Deezer fallback never used
 - Status: mitigated
 - First seen: 2026-12-13
