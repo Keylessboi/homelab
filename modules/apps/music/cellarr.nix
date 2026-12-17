@@ -156,7 +156,7 @@ in
     lucida-solver = {
       # Source: deployment lucida-solver in namespace lidarr: tiny stdlib HTTP proxy that
       # serves lucida.to through FlareSolverr for the Lidarr plugin (script in scripts/).
-      image = "docker.io/library/python:3.15-alpine3.25@sha256:175553738f1ad1983687e70147f7d76a60b7ae3a9adc642666f776f84db07484";
+      image = "docker.io/library/python:3.15-alpine3.25@sha256:93eab76ffab2e66f6de1d23462282416ab6f0d99938f18d5f2d2ba4fc3845b23";
       autoStart = true;
       cmd = [ "python3" "/app/solver.py" ];
       environment = {
