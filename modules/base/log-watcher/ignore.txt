@@ -138,3 +138,8 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # shutdown crash); the stop itself now counts as success (D-20261215-4). A crash while running restarts
 # the unit and is reported as a restart loop (D-20261215-7).
 ^systemd-coredump@[^:]*: Process \d+ \(bun\) of user 1000 dumped core
+
+# sshd's privsep monitor logs this when a session's child gets SIGTERM, which is what happens to open SSH
+# sessions on every reboot or session-scope stop (systemd stops "Session N of User ..."). Only signal 15;
+# a crash (11, 6) or kill -9 is still reported. D-20261217-1.
+^sshd-session: error: mm_reap: child terminated by signal 15$

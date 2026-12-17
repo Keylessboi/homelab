@@ -22,6 +22,16 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261217-1 Log watcher files an issue for every SSH session closed by a reboot
+- Status: fixed
+- First seen: 2026-12-17
+- Symptom: log-watcher issue `sshd-session: error: mm_reap: child terminated by signal 15`.
+- Root cause: the planned nightly reboot (GitOps, 01:14) stopped an open SSH login session; systemd sends SIGTERM
+  to the session and sshd's privsep monitor logs that at level error. Harmless; it was the only occurrence in 30 days.
+- Fix: regex for exactly signal 15 in `modules/base/log-watcher/ignore.txt`.
+- Prevention: other signals (a crash or SIGKILL of an sshd child) are still reported.
+- Related: complaint 20261217-011938-8a92
+
 ## D-20261216-2 Smoke test warns about a missing Rauthy backup on a fresh instance
 - Status: fixed
 - First seen: 2026-12-16
