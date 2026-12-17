@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,rauthy,parity]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,rauthy,mornye,parity]
 #                              [--report PATH] [--no-color] [--scheduled] [--results PATH] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -1123,6 +1123,33 @@ sec_rauthy() {
   n=$(journalctl -u podman-rauthy --since -24h --no-pager 2>/dev/null | grep -ciE 'smtp.*(error|fail|refused)|cannot send out any E-Mails')
   (( ${n:-0} == 0 )) && pass rauthy.smtp "no SMTP errors in the last 24 h" || warn rauthy.smtp "$n SMTP error line(s) in the last 24 h (journalctl -u podman-rauthy; relay credentials reused from Vaultwarden)"
 }
+# Mornye (download source and catalog search behind Octo, modules/apps/music/mornye.nix, docs/mornye.md): the owner
+# installs its extensions by hand, so these checks only look at health, never at which extensions exist.
+sec_mornye() {
+  hdr "Mornye (modules/apps/music/mornye.nix)"
+  if ! systemctl cat podman-mornye.service >/dev/null 2>&1; then skip mornye.enabled "off by design: homelab.music.mornye is not enabled"; return; fi
+  local s st rc ip n code url tok errs
+  s=$(systemctl is-active podman-mornye 2>/dev/null); read -r st rc <<<"$(cstate mornye)"
+  if [[ $s == active && $st == running ]]; then (( ${rc:-0} > 5 )) && warn mornye.ctr "running but restarted $rc times (journalctl -u podman-mornye)" || pass mornye.ctr "running (restarts: ${rc:-0})"
+  else fail mornye.ctr "unit $s, container ${st:-missing} (journalctl -u podman-mornye)"; return; fi
+  ip=$(podman inspect mornye --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | awk '{print $1}')
+  tok=$(sed -n 's/^MORNYE_WEB_TOKEN=//p' /var/lib/mornye-token/token.env 2>/dev/null)
+  if [[ -z $ip || -z $tok ]]; then warn mornye.api "cannot reach the web API (container address '${ip:-none}', token file ${tok:+present}${tok:-missing})"; return; fi
+  # the token goes through curl's config on stdin, not onto a command line
+  mcurl() { printf 'url = "http://%s:8000%s%stoken=%s"\n' "$ip" "$1" "$2" "$tok" | curl -sS -K - -o "$TMP/mornye.out" -w '%{http_code}' --max-time "${3:-20}" 2>/dev/null; }
+  code=$(mcurl /api/v1/extensions '?')
+  if [[ $code == 200 ]]; then
+    n=$(jq '[.providers[]?] | length' "$TMP/mornye.out" 2>/dev/null)
+    (( ${n:-0} > 0 )) && pass mornye.ext "web API answers, ${n} extension providers loaded" || warn mornye.ext "web API answers but no extension provider is loaded (Octo's Mornye source can find nothing)"
+  else fail mornye.ext "GET /api/v1/extensions -> HTTP ${code:-none} (web API down or token mismatch with Octo)"; fi
+  # catalog search is what Octo asks Mornye for; it returned 500 while a required extension was missing
+  code=$(mcurl '/api/v1/search?q=test&limit=1' '&' 30)
+  if [[ $code == 200 ]] && jq -e '.tracks | type == "array"' "$TMP/mornye.out" >/dev/null 2>&1; then pass mornye.search "catalog search answers (HTTP 200)"
+  else warn mornye.search "catalog search -> HTTP ${code:-none}; $(jq -r '.detail // empty' "$TMP/mornye.out" 2>/dev/null | head -c 120) (journalctl -u podman-mornye; an extension it needs may be missing)"; fi
+  errs=$(journalctl -u podman-mornye --since -6h --no-pager -o cat 2>/dev/null | grep -cE 'Traceback|Internal Server Error| 500 ')
+  (( ${errs:-0} > 20 )) && warn mornye.log "$errs error-looking lines in the last 6 h (journalctl -u podman-mornye)" || pass mornye.log "${errs:-0} error-looking lines in the last 6 h"
+}
+
 sec_parity() {
   hdr "Migration parity: SSO and config outside the databases (docs/migration-data-map.md)"
   local code u cfg v cs=cscli csc=()
@@ -1241,6 +1268,7 @@ want backup && sec_backup
 want gaming && sec_gaming
 want rea    && sec_rea
 want rauthy && sec_rauthy
+want mornye && sec_mornye
 want parity && sec_parity
 
 printf '\n'; c 1; printf 'Summary: '; c 0
