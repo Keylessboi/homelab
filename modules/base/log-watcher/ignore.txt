@@ -66,6 +66,9 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # Octo's fingerprinter (fpcalc) cannot decode a particular file (corrupt or unsupported source); the track is
 # still served. A content problem, not a service one.
 ^podman-octo\.service: .*audio_fingerprinter: fpcalc could not decode
+# Same, newer wording: fpcalc exits non-zero on an undecodable file (often a transient preview copy in
+# preview-copies/scratch). Only decode errors match; a missing fpcalc or other failure is still reported.
+^podman-octo\.service: .*audio_fingerprinter: fpcalc gave no raw fingerprint for .*: ERROR: (Could not open the input file|Not enough audio data|Empty fingerprint|Error decoding audio frame)\b
 # fpcalc's stderr is multi-line; its continuation lines land in the journal on their own, without the
 # "fpcalc could not decode" prefix. Only fpcalc's own bare messages are matched.
 ^podman-octo\.service: ERROR: (Not enough audio data|Empty fingerprint|Error decoding audio frame\b.*|Could not open the input file\b.*)$
