@@ -1,9 +1,10 @@
 # Lightweight WebDAV file service replacing Nextcloud: native services.sftpgo
 # (nixpkgs 2.7.6) with the web client and WebDAV enabled, bound to loopback behind Caddy.
 # Data under /tank/apps/files. SFTP/FTP stay disabled (port 0).
-# OIDC login through Authentik (application `files`, client id files-oidc, redirect
-# https://files.<domain>/web/oidc/redirect; the old Nextcloud logged in the same way). The client secret is
-# files/FILES_OIDC_CLIENT_SECRET in sops, read by SFTPGo from a file. Users are matched by the
+# OIDC login through Rauthy since 2026-12-18 (client id files, issuer https://id.<domain>/auth/v1/, redirect
+# https://files.<domain>/web/oidc/redirect; before that Authentik, client files-oidc, whose sops key
+# files/FILES_OIDC_CLIENT_SECRET stays until Authentik is removed). The client secret is
+# rauthy/FILES_CLIENT_SECRET in sops, read by SFTPGo from a file. Users are matched by the
 # preferred_username claim to EXISTING SFTPGo users (they keep their home directories); SFTPGo creates no
 # user on first OIDC login (no pre-login hook) and, without role_field, OIDC never yields an admin.
 # Create the users in the web admin (https://files.<domain>/web/admin) with the Authentik usernames.
@@ -15,7 +16,7 @@ let
   waitOidc = pkgs.writeShellScript "sftpgo-wait-oidc" ''
     for _ in $(${pkgs.coreutils}/bin/seq 1 120); do
       ${pkgs.curl}/bin/curl -fsS -o /dev/null --max-time 5 \
-        "https://authentik.${domain}/application/o/files/.well-known/openid-configuration" && exit 0
+        "https://id.${domain}/auth/v1/.well-known/openid-configuration" && exit 0
       ${pkgs.coreutils}/bin/sleep 5
     done
     exit 0
@@ -26,6 +27,13 @@ in
   homelab.unfreePackages = [ "sftpgo" ];
 
   sops.secrets."files/FILES_OIDC_CLIENT_SECRET" = {
+    owner = "sftpgo";
+    restartUnits = [ "sftpgo.service" ];
+  };
+
+  # The client secret Rauthy bootstraps for the "files" client (modules/apps/rauthy.nix declares the key itself); SFTPGo
+  # reads it from a file it owns.
+  sops.secrets."rauthy/FILES_CLIENT_SECRET" = {
     owner = "sftpgo";
     restartUnits = [ "sftpgo.service" ];
   };
@@ -41,9 +49,11 @@ in
           enable_web_admin = true;
           enable_web_client = true;
           oidc = {
-            config_url = "https://authentik.${domain}/application/o/files/";
-            client_id = "files-oidc";
-            client_secret_file = config.sops.secrets."files/FILES_OIDC_CLIENT_SECRET".path;
+            # Rauthy (owner decision 2026-12-15, docs/authentik-replacement.md section 8); the old Authentik client
+            # "files-oidc" and its sops key stay until Authentik is removed (rollback = revert this commit).
+            config_url = "https://id.${domain}/auth/v1/";
+            client_id = "files";
+            client_secret_file = config.sops.secrets."rauthy/FILES_CLIENT_SECRET".path;
             redirect_base_url = "https://files.${domain}";
             scopes = [ "openid" "profile" "email" ];
             username_field = "preferred_username";
@@ -69,8 +79,8 @@ in
     # SFTPGo fetches Authentik's OIDC discovery at startup and exits if it fails. At boot Authentik
     # (container start + migrations) is not ready yet and Caddy answers 502, so it must retry
     # (2026-12-12: failed at boot and stayed down). Retry every 20 s for up to ~10 min.
-    wants = [ "podman-authentik-server.service" "caddy.service" ];
-    after = [ "podman-authentik-server.service" "caddy.service" ];
+    wants = [ "podman-rauthy.service" "caddy.service" ];
+    after = [ "podman-rauthy.service" "caddy.service" ];
     startLimitIntervalSec = 900;
     startLimitBurst = 30;
     serviceConfig = {
