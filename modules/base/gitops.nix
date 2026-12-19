@@ -32,7 +32,18 @@ let
     exec 9>${stateDir}/lock
     flock -n 9 || { echo "another deploy is running"; exit 0; }
 
-    git fetch --quiet origin ${cfg.branch}
+    # A network blip must not fail the unit (one curl connect timeout is 5 min): try up to 3 times, each attempt
+    # capped at 90 s, and fail only when all of them fail, so a real outage still marks the unit failed.
+    fetched=0
+    for attempt in 1 2 3; do
+      if timeout 90 runuser -u ${cfg.user} -- env HOME=${config.users.users.${cfg.user}.home} \
+          git fetch --quiet origin ${cfg.branch}; then
+        fetched=1; break
+      fi
+      echo "git fetch attempt $attempt failed" >&2
+      [ "$attempt" = 3 ] || sleep 30
+    done
+    [ "$fetched" = 1 ] || { echo "git fetch of origin/${cfg.branch} failed 3 times; GitHub unreachable?" >&2; exit 1; }
     head=$(git rev-parse HEAD)
     remote_tip=$(git rev-parse origin/${cfg.branch})
     remote=$remote_tip

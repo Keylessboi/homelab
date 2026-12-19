@@ -22,6 +22,30 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261218-2 GitOps unit failed on a single GitHub connection timeout
+- Status: fixed
+- First seen: 2026-12-18
+- Symptom: log-watcher issue `homelab-gitops.service: unit entered failed state` (exit 128), log line
+  `fatal: unable to access 'https://github.com/...': Connection timed out after 300043 milliseconds`.
+- Root cause: one `git fetch` in `modules/base/gitops.nix` hit a 5-minute connect timeout during a short network
+  blip; the script had no retry, so the oneshot failed. GitHub was reachable again a minute later and the next
+  timer run was fine.
+- Fix: the fetch is tried up to 3 times (each attempt capped at 90 s, 30 s apart); the unit fails only when all
+  attempts fail.
+- Prevention: a real outage (all 3 attempts fail) still fails the unit and is reported by the log watcher.
+- Related: complaint 20261218-163146-47cc
+
+## D-20261218-1 Log watcher files an issue when Octo's fpcalc cannot decode a preview copy
+- Status: fixed
+- First seen: 2026-12-18
+- Symptom: log-watcher issue `audio_fingerprinter: fpcalc gave no raw fingerprint for .../preview-copies/scratch/... (exit 2): ERROR: Could not open the input file (Invalid data found when processing input)`.
+- Root cause: Octo fingerprints a temporary preview copy that is not a decodable audio file (truncated or bad
+  source); the copy is already gone. A content problem, not a service one; the existing ignore regex only covered
+  the older "fpcalc could not decode" wording. One occurrence in 7 days, octo stays active.
+- Fix: regex in `modules/base/log-watcher/ignore.txt` for this wording, limited to fpcalc's decode errors.
+- Prevention: other fpcalc failures (binary missing, crash) and other octo errors are still reported.
+- Related: complaint 20261218-152030-1c53
+
 ## D-20261217-1 Log watcher files an issue for every SSH session closed by a reboot
 - Status: fixed
 - First seen: 2026-12-17
