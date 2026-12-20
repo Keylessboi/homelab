@@ -180,16 +180,32 @@ timer_check() {
   [[ -z $last ]] && last=$(sd "$unit.service" InactiveEnterTimestamp)
   # After a reboot systemd has forgotten the previous runs: take the last one from the journal (PID 1's
   # "Deactivated successfully" / "Failed with result" messages, across boots).
+  # A run killed by the shutdown of a previous boot ("Failed with result 'signal'", e.g. the nightly update's
+  # kernel reboot) was interrupted, not failed: the timer runs it again in this boot.
   if [[ -z $last ]]; then
-    local jl jts jmid
+    local jl jts jmid jboot jmsg cur_boot
     jl=$(journalctl -q --no-pager -n 1 -o export _PID=1 UNIT="$unit.service" \
            MESSAGE_ID=7ad2d189f7e94e70a38c781354912448 MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c 2>/dev/null \
-         | grep -aE '^(__REALTIME_TIMESTAMP|MESSAGE_ID)=')
+         | grep -aE '^(__REALTIME_TIMESTAMP|MESSAGE_ID|_BOOT_ID|MESSAGE)=')
     jts=$(sed -n 's/^__REALTIME_TIMESTAMP=//p' <<<"$jl"); jmid=$(sed -n 's/^MESSAGE_ID=//p' <<<"$jl")
+    jboot=$(sed -n 's/^_BOOT_ID=//p' <<<"$jl"); jmsg=$(sed -n 's/^MESSAGE=//p' <<<"$jl")
+    cur_boot=$(tr -d '-' </proc/sys/kernel/random/boot_id 2>/dev/null)
     if [[ -n $jts ]]; then
       last="@$(( jts / 1000000 ))"
-      [[ $jmid == d9b373ed55a64feb8242e02dbe79a49c ]] && res=failed || res=success
+      if [[ $jmid == d9b373ed55a64feb8242e02dbe79a49c ]]; then
+        res=failed
+        if [[ $jmsg == *"'signal'"* && -n $jboot && $jboot != "$cur_boot" ]]; then
+          local bend
+          bend=$(journalctl --list-boots -o json 2>/dev/null | jq -r --arg b "$jboot" '.[] | select(.boot_id == $b) | .last_entry' 2>/dev/null)
+          # killed within the last 5 min of that boot = by its shutdown
+          [[ $bend =~ ^[0-9]+$ ]] && (( bend - jts <= 300000000 )) && res=interrupted
+        fi
+      else res=success; fi
     fi
+  fi
+  if [[ $res == interrupted ]]; then
+    pass "$name" "timer active, last run was interrupted by the reboot $(human_age $(( now - ${last#@} ))) ago; the timer runs it again"
+    return
   fi
   if [[ $res != success && $res != exec-condition && -n $res ]]; then fail "$name" "last run result: $res"; return; fi
   if [[ -z $last ]]; then warn "$name" "timer active but service never ran yet (next: $(sd "$unit.timer" NextElapseUSecRealtime))"; return; fi

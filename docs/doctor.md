@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261220-2 Smoke test FAILs a timer whose run was killed by the nightly reboot
+- Status: fixed
+- First seen: 2026-12-20
+- Symptom: smoke FAIL `timer.music-opus-convert`: "last run result: failed" right after the nightly update's kernel
+  reboot (01:12). The unit itself was fine; its 30-min runs before succeeded with failed=0.
+- Root cause: the reboot stopped an in-flight run (SIGTERM, "Failed with result 'signal'"). After the reboot
+  `timer_check` in `scripts/smoke-test.sh` reads the last run from the journal (D-20261216-1) and took that
+  shutdown kill for a real failure.
+- Fix: a last journaled run that failed with result 'signal' in a previous boot, within the last 5 min of that boot,
+  counts as interrupted by the reboot (PASS with that note); the timer runs it again in the new boot.
+- Prevention: crashes, non-zero exits, OOM kills and signal kills earlier in a boot or in the current boot still FAIL.
+- Related: complaint 20261220-013019-2f00, D-20261216-1
+
 ## D-20261220-1 Log watcher files Vaultwarden "Static file not found: *.css.map"
 - Status: fixed
 - First seen: 2026-12-20
