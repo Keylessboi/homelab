@@ -25,15 +25,17 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 ## D-20261220-3 Log watcher files Immich ffmpeg stderr ("built with gcc") after a VAAPI encode hiccup
 - Status: fixed
 - First seen: 2026-12-20
-- Symptom: log-watcher issue on immich-server.service: `ERROR [Microservices:MediaRepository] built with gcc ...`.
+- Symptom: log-watcher issues on immich-server.service: `ERROR [Microservices:MediaRepository] built with gcc ...`,
+  then (same event) `ERROR [Microservices:MediaService] Error occurred during transcoding: ffmpeg exited with code 251`.
 - Root cause: one VAAPI (h264_vaapi) encode failed on its first frame ("invalid VASurfaceID", ffmpeg exit 251).
   Immich logs ffmpeg's full stderr at ERROR via MediaRepository, then retried the video in software and encoded it
   successfully about 80 s later. One failure in 7 days; the next VAAPI transcodes succeeded. Nothing was broken.
-- Fix: modules/base/log-watcher/ignore.txt ignores the MediaRepository stderr dump and the "Retrying with ...
-  acceleration disabled" line.
-- Prevention: MediaService's "Error occurred during transcoding" stays reported, so a software encode that also fails
-  (or VAAPI failing often) still files an issue.
-- Related: complaint 20261220-184429-835c
+- Fix: modules/base/log-watcher/ignore.txt ignores the MediaRepository stderr dump, the "Retrying with ...
+  acceleration disabled" line (90e9566) and the MediaService "Error occurred during transcoding" line. The first
+  fix kept that line on the wrong belief that it is the only trace of a failed software retry.
+- Prevention: with accel = "vaapi" (modules/apps/immich.nix), Immich 3.4.x does not catch a failing software retry,
+  so the job fails with `Unable to run job handler (AssetEncodeVideo): ...` at ERROR, which stays reported.
+- Related: complaints 20261220-184429-835c, 20261220-184441-4c8a
 
 ## D-20261220-2 Smoke test FAILs a timer whose run was killed by the nightly reboot
 - Status: fixed

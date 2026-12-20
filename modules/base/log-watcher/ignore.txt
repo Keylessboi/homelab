@@ -95,10 +95,14 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 ^immich-server\.service: .*Unable to run job handler \(AssetGenerateThumbnails\): Error: (Input file contains unsupported image format|VipsJpeg: premature end of JPEG image)
 
 # Immich video transcode: MediaRepository logs ffmpeg's whole stderr (banner "built with gcc ...", config) at ERROR
-# whenever ffmpeg exits non-zero, and MediaService then retries a hardware (VAAPI) encode in software ("Retrying with
-# VAAPI acceleration disabled"). Both are redundant: the real outcome is MediaService's own "Error occurred during
-# transcoding" line, which stays reported (it is the only line when the software encode fails too). D-20261220-3.
+# whenever ffmpeg exits non-zero; MediaService then logs "Error occurred during transcoding: ffmpeg exited with code N"
+# and, because accel = "vaapi" is set in modules/apps/immich.nix, retries in software ("Retrying with VAAPI
+# acceleration disabled"). All three are redundant: in Immich 3.4.x (dist/services/media.service.js) a failing
+# software retry is not caught, so the job fails and Immich logs "Unable to run job handler (AssetEncodeVideo): ..."
+# at ERROR, and that line stays reported. D-20261220-3. If accel is ever set to "disabled", drop the "Error occurred"
+# line below: MediaService then returns Failed and logs nothing else.
 ^immich-server\.service: .*ERROR \[Microservices:MediaRepository\]
+^immich-server\.service: .*ERROR \[Microservices:MediaService\] Error occurred during transcoding: ffmpeg exited with code
 ^immich-server\.service: .*ERROR \[Microservices:MediaService\] Retrying with \w+ acceleration disabled
 
 # sudo's audit record of a command that was allowed and run ("<user> : [TTY=.. ;] PWD=.. ; USER=.. ; COMMAND=..",
