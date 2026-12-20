@@ -22,6 +22,23 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261219-1 Leakwatch flags Octo as oversize (about 1.4 GiB anon, flat)
+- Status: mitigated
+- First seen: 2026-12-13 (flag), diagnosed 2026-12-19
+- Symptom: `homelab-leakwatch` flag `oversize` for `podman-octo.service`: anon memory 1412 MiB median, p10 = median,
+  flat for 6 h (threshold 512 MiB), no OOM kills.
+- Root cause: not a leak. Octo is a Rust binary using glibc malloc (`MALLOC_ARENA_MAX=2`). About 800 MiB is in the
+  main brk heap and ~600 MiB in the second arena. Memory rises in steps during activity (480 -> 750 -> 940 -> 1170 ->
+  1220 -> 1480 MiB over the first ~36 h of the run) and then plateaus; in earlier runs it fell back from ~1.1 GiB to
+  ~0.3-0.5 GiB. Upstream caches are bounded (cover art 256 MiB by bytes, Apple catalog 32 MiB, the rest by entry
+  count with TTLs), and glibc keeps the high-water mark of the brk heap. Not profiled (no restart outside the
+  maintenance window; stripped binary), so the split between caches and allocator retention is not measured.
+- Fix: `podman-octo.service` added to `homelab.leakwatch.bigUnits` in `modules/apps/music/octo.nix` (size rule only).
+- Prevention: leakwatch growth and OOM checks still apply to Octo. Proposed for a maintenance window: a container
+  memory guard (`--memory=2g`, ~35% above the highest observed level) so a real runaway is contained; not pushed now
+  because changing the container options restarts Octo on deploy.
+- Related: docs/leakwatch.md
+
 ## D-20261218-2 GitOps unit failed on a single GitHub connection timeout
 - Status: fixed
 - First seen: 2026-12-18

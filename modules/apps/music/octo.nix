@@ -42,6 +42,12 @@ in
     '';
   };
 
+  # Big by design (D-20261219-1): Octo (a Rust binary, glibc malloc) keeps bounded in-memory caches (cover art up
+  # to 256 MiB, Apple catalog 32 MiB, generated playlists, chart and metadata maps) and the glibc heap keeps its
+  # high-water mark, so it sits at ~1.0-1.5 GiB anon and plateaus. Exempt from the leakwatch size rule only;
+  # growth and OOM checks still apply.
+  homelab.leakwatch.bigUnits = [ "podman-octo.service" ];
+
   virtualisation.oci-containers.containers = {
     octo = {
       image = "ghcr.io/winters27/octo:2026.11.15@sha256:6b611939cc93105e0e7bb02168fcd5c229675b10d63650f2e601fd9224d8d523";
