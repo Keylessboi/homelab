@@ -270,7 +270,7 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", **kw)
 
 
-FIELDS = "MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,_COMM,_TRANSPORT,CONTAINER_NAME"
+FIELDS = "MESSAGE,PRIORITY,_SYSTEMD_UNIT,_SYSTEMD_SLICE,_UID,SYSLOG_IDENTIFIER,_COMM,_TRANSPORT,CONTAINER_NAME"
 
 
 def read_journal(cursor, since):

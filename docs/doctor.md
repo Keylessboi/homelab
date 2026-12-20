@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261219-2 Log watcher reports dev sandbox (God Mode) log lines despite the dev.slice filter
+- Status: fixed
+- First seen: 2026-12-19
+- Symptom: issue for `godmode-opencode.service`: `ssh-agent: error: uid mismatch: peer euid <n> != uid <n>` (3 lines).
+  The God Mode agent (user dev) started its own ssh-agent and then used it through `sudo -u` another user; ssh-agent
+  correctly refused the foreign peer. The agent switched to another key by itself; nothing in the homelab was affected.
+- Root cause: `watcher.py` skips entries with `_SYSTEMD_SLICE=dev.slice` or `_UID=1100` (commit c302519), but
+  `FIELDS` (the `journalctl --output-fields` list) did not request `_SYSTEMD_SLICE` or `_UID`, so both were always
+  missing and the filter never matched. Every error-looking line from the dev sandbox was still filed.
+- Fix: add `_SYSTEMD_SLICE,_UID` to `FIELDS`. Dry run over 3 h: 62 more dev-sandbox entries ignored, the godmode
+  hit gone. A failing or restart-looping `godmode-opencode.service` is still reported (failed_units/restarts).
+- Prevention: when a filter reads a journal field, the field must be in `FIELDS`; test with
+  `homelab-log-watcher --dry-run --since -3h` and compare the `ignored=` count.
+- Related: complaint 20261219-211111-b57d, docs/log-watcher.md, docs/devenv.md
+
 ## D-20261219-1 Leakwatch flags Octo as oversize (about 1.4 GiB anon, flat)
 - Status: mitigated
 - First seen: 2026-12-13 (flag), diagnosed 2026-12-19
