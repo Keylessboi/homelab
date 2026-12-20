@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261220-1 Log watcher files Vaultwarden "Static file not found: *.css.map"
+- Status: fixed
+- First seen: 2026-12-20
+- Symptom: issue for `podman-vaultwarden.service`: `[oidcwarden::api::web][ERROR] Static file not found: <n>.css.map`
+  (two lines within a second, after two 404s on web_files). Service active, vault working.
+- Root cause: a browser with devtools open asks for the source maps of the web vault CSS; the bundled web vault
+  does not ship `.map` files and oidcwarden logs every missing static file at ERROR. Not a server fault.
+- Fix: regex in `modules/base/log-watcher/ignore.txt` for `Static file not found: *.map` on this unit only.
+- Prevention: other missing static files and a failed or restarting unit are still reported.
+- Related: complaint 20261220-001547-6b87, docs/log-watcher.md
+
 ## D-20261219-2 Log watcher reports dev sandbox (God Mode) log lines despite the dev.slice filter
 - Status: fixed
 - First seen: 2026-12-19

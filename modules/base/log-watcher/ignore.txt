@@ -146,3 +146,8 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # sessions on every reboot or session-scope stop (systemd stops "Session N of User ..."). Only signal 15;
 # a crash (11, 6) or kill -9 is still reported. D-20261217-1.
 ^sshd-session: error: mm_reap: child terminated by signal 15$
+
+# Vaultwarden (oidcwarden) web vault: a browser with devtools open requests CSS/JS source maps (*.map)
+# that the bundled web vault does not ship; oidcwarden logs each miss at ERROR. Harmless. Only .map misses
+# are ignored; other missing static files and a failed/restarting unit are still reported. D-20261220-1.
+^podman-vaultwarden\.service: .*\[ERROR\] Static file not found: \S+\.map$
