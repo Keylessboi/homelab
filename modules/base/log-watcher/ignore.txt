@@ -94,6 +94,13 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # other job types too; a dead server still shows as a failed or restarting immich-server.service.
 ^immich-server\.service: .*Unable to run job handler \(AssetGenerateThumbnails\): Error: (Input file contains unsupported image format|VipsJpeg: premature end of JPEG image)
 
+# Immich video transcode: MediaRepository logs ffmpeg's whole stderr (banner "built with gcc ...", config) at ERROR
+# whenever ffmpeg exits non-zero, and MediaService then retries a hardware (VAAPI) encode in software ("Retrying with
+# VAAPI acceleration disabled"). Both are redundant: the real outcome is MediaService's own "Error occurred during
+# transcoding" line, which stays reported (it is the only line when the software encode fails too). D-20261220-3.
+^immich-server\.service: .*ERROR \[Microservices:MediaRepository\]
+^immich-server\.service: .*ERROR \[Microservices:MediaService\] Retrying with \w+ acceleration disabled
+
 # sudo's audit record of a command that was allowed and run ("<user> : [TTY=.. ;] PWD=.. ; USER=.. ; COMMAND=..",
 # priority notice). It lands in the calling unit's journal (e.g. the God Mode agent in godmode-opencode.service)
 # and the command text itself can contain words like ERROR (a grep pattern), which matched ERR_PATTERNS. Only the

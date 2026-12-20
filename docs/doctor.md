@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261220-3 Log watcher files Immich ffmpeg stderr ("built with gcc") after a VAAPI encode hiccup
+- Status: fixed
+- First seen: 2026-12-20
+- Symptom: log-watcher issue on immich-server.service: `ERROR [Microservices:MediaRepository] built with gcc ...`.
+- Root cause: one VAAPI (h264_vaapi) encode failed on its first frame ("invalid VASurfaceID", ffmpeg exit 251).
+  Immich logs ffmpeg's full stderr at ERROR via MediaRepository, then retried the video in software and encoded it
+  successfully about 80 s later. One failure in 7 days; the next VAAPI transcodes succeeded. Nothing was broken.
+- Fix: modules/base/log-watcher/ignore.txt ignores the MediaRepository stderr dump and the "Retrying with ...
+  acceleration disabled" line.
+- Prevention: MediaService's "Error occurred during transcoding" stays reported, so a software encode that also fails
+  (or VAAPI failing often) still files an issue.
+- Related: complaint 20261220-184429-835c
+
 ## D-20261220-2 Smoke test FAILs a timer whose run was killed by the nightly reboot
 - Status: fixed
 - First seen: 2026-12-20
