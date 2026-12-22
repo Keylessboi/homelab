@@ -564,12 +564,13 @@ sec_network() {
   # forward auth
   for h in $AUTH_HOSTS; do
     host=$h.$DOMAIN
-    code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/" 2>/dev/null); l=$(loc)
-    if [[ $code =~ ^30[1237]$ && ( $l == *authentik* || $l == *outpost.goauthentik.io* ) ]]; then pass "auth.$h" "unauthenticated / -> $code to Authentik"
-    elif [[ $code == 401 ]]; then pass "auth.$h" "unauthenticated / -> 401 (forward auth blocks)"
-    elif [[ $code =~ ^5 ]]; then fail "auth.$h" "unauthenticated GET / returned $code: forward auth fails closed, Authentik unreachable (podman-authentik-server: $(systemctl is-active podman-authentik-server 2>/dev/null))"
-    else fail "auth.$h" "unauthenticated GET / returned $code (location: ${l:-none}); forward auth is NOT protecting this host"; fi
-    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" -H 'X-Authentik-Username: admin' -H 'Remote-User: admin' "https://$host/" 2>/dev/null)
+    ap=/; [[ $h == claude-proxy ]] && ap=/admin   # claude-proxy: / is only a redirect to /admin, the protected UI
+    code=$(curl -sS -o /dev/null -D "$TMP/h" -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host$ap" 2>/dev/null); l=$(loc)
+    if [[ $code =~ ^30[1237]$ && ( $l == *authentik* || $l == *outpost.goauthentik.io* ) ]]; then pass "auth.$h" "unauthenticated $ap -> $code to Authentik"
+    elif [[ $code == 401 ]]; then pass "auth.$h" "unauthenticated $ap -> 401 (forward auth blocks)"
+    elif [[ $code =~ ^5 ]]; then fail "auth.$h" "unauthenticated GET $ap returned $code: forward auth fails closed, Authentik unreachable (podman-authentik-server: $(systemctl is-active podman-authentik-server 2>/dev/null))"
+    else fail "auth.$h" "unauthenticated GET $ap returned $code (location: ${l:-none}); forward auth is NOT protecting this host"; fi
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$host:443:127.0.0.1" -H 'X-Authentik-Username: admin' -H 'Remote-User: admin' "https://$host$ap" 2>/dev/null)
     if [[ $code =~ ^(30[1237]|401)$ ]]; then pass "auth.$h.spoof" "forged identity headers do not bypass forward auth ($code)"
     elif [[ $code =~ ^5 ]]; then fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code: Authentik unreachable, forward auth fails closed (not a header trust problem; podman-authentik-server: $(systemctl is-active podman-authentik-server 2>/dev/null))"
     else fail "auth.$h.spoof" "forged X-Authentik-Username got HTTP $code (header trust problem)"; fi

@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261222-1 Smoke test FAILs auth.claude-proxy although the admin UI is behind forward auth
+- Status: fixed
+- First seen: 2026-12-22
+- Symptom: smoke FAIL `auth.claude-proxy`: unauthenticated GET / returned 302 (location: /admin).
+- Root cause: false positive. The claude-proxy site redirects `/` to `/admin` by design before any auth;
+  `/admin` (and everything under it) does forward auth and redirects to Authentik (checked live, forged
+  identity headers too). The generic AUTH_HOSTS check only probed `/` and wanted a redirect to Authentik.
+- Fix: scripts/smoke-test.sh probes `/admin` for claude-proxy in the forward-auth and spoof checks.
+- Prevention: `auth.claude-proxy` and `fcc.admin-auth` both test the protected path now.
+- Related: complaint 20261222-152538-6295, docs/free-claude-code.md
+
 ## D-20261220-3 Log watcher files Immich ffmpeg stderr ("built with gcc") after a VAAPI encode hiccup
 - Status: fixed
 - First seen: 2026-12-20
