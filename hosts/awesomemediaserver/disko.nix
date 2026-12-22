@@ -106,6 +106,10 @@ in
           mountpoint = "/srv/apps";
           options.recordsize = "16K";
         };
+        "apps/free-claude-code" = {
+          type = "zfs_fs";
+          mountpoint = "/srv/apps/free-claude-code";
+        };
         "apps/rauthy" = {
           type = "zfs_fs";
           mountpoint = "/srv/apps/rauthy";

@@ -16,6 +16,28 @@
 
     # Network-namespace VPN confinement (no inputs of its own).
     vpn-confinement.url = "github:Maroka-chan/VPN-Confinement";
+
+    # Free Claude Code proxy (modules/apps/free-claude-code.nix), built from its uv.lock. Pinned to a commit on
+    # purpose: it holds provider API keys, so it only moves when someone changes this rev.
+    fcc-src = {
+      url = "github:Alishahryar1/free-claude-code/7ac42fb426c2a488036ff965f074b70a1710ab79";
+      flake = false;
+    };
+    pyproject-nix = {
+      url = "github:pyproject-nix/pyproject.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    uv2nix = {
+      url = "github:pyproject-nix/uv2nix";
+      inputs.pyproject-nix.follows = "pyproject-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    pyproject-build-systems = {
+      url = "github:pyproject-nix/build-system-pkgs";
+      inputs.pyproject-nix.follows = "pyproject-nix";
+      inputs.uv2nix.follows = "uv2nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =

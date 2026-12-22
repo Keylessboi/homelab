@@ -236,3 +236,8 @@ checkpoint: after a verified fix, after the health check, and before any reboot.
 owner for this repo; do not push anywhere else, no force pushes, no history rewriting. Before pushing, check
 `git diff --cached` for secrets, serials, IPs and content names. End commit messages with the
 attribution line the harness gives you. Keep `docs/` current when behaviour changes.
+
+## Claude proxy (Free Claude Code)
+`claude` in shells and agent jobs may run through other model providers (`homelab-claude-proxy status`,
+`docs/free-claude-code.md`). Remote Control always uses Anthropic. If agent jobs misbehave after a provider change,
+`sudo homelab-claude-proxy off` puts them back.

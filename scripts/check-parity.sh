@@ -68,7 +68,7 @@ check("crowdsec.owner-whitelist", "ip: [<SOPS:" in tpl("crowdsec-owner-whitelist
       "owner WAN whitelist is not rendered from sops")
 
 # --- forward auth on every protected host (old: authentik-forward-auth middleware)
-for h in ("lidarr", "navidrome", "qui", "octo", "dash"):
+for h in ("lidarr", "navidrome", "qui", "octo", "dash", "claude-proxy"):
     vh = c["vhosts"].get(h + ".sandstorm.chat", "")
     check("forward-auth." + h, "forward_auth" in vh and "/outpost.goauthentik.io/*" in vh, "no forward_auth in the vhost")
 for h in ("immich", "vaultwarden", "authentik", "lidarr", "navidrome", "octo", "qui", "files",

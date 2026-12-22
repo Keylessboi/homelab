@@ -22,6 +22,7 @@ in
     ./rauthy-trial.nix
     ./rauthy.nix
     ./container-stop.nix
+    ./free-claude-code.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for awesomemediaserver. Run ON the server, as root:
 #
-#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,rauthy,mornye,parity]
+#   sudo scripts/smoke-test.sh [--vpn-killswitch] [--only sys,net,apps,vpn,timers,backup,gaming,rea,rauthy,fcc,mornye,parity]
 #                              [--report PATH] [--no-color] [--scheduled] [--results PATH] [-h]
 #
 # One line per check: PASS / FAIL / WARN / SKIP, name, short detail. Summary at the end,
@@ -41,10 +41,10 @@ LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
 GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
-LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452"
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452 8082"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
-STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files"
-AUTH_HOSTS="lidarr navidrome qui octo dash"                 # protectedSite users (forward auth)
+STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files claude-proxy"
+AUTH_HOSTS="lidarr navidrome qui octo dash claude-proxy"                 # protectedSite users (forward auth)
 # Containers (podman-<name>.service); optional custom ones in custom-containers.nix are off.
 CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
 NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd prowlarr caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
@@ -1141,6 +1141,21 @@ sec_rauthy() {
 }
 # Mornye (download source and catalog search behind Octo, modules/apps/music/mornye.nix, docs/mornye.md): the owner
 # installs its extensions by hand, so these checks only look at health, never at which extensions exist.
+sec_fcc() {
+  hdr "Free Claude Code proxy (modules/apps/free-claude-code.nix, docs/free-claude-code.md)"
+  if ! systemctl cat free-claude-code.service >/dev/null 2>&1; then skip fcc.enabled "off by design: homelab.freeClaudeCode is not enabled"; return; fi
+  local H=claude-proxy.$DOMAIN code s
+  s=$(systemctl is-active free-claude-code); [[ $s == active ]] && pass fcc.unit active || fail fcc.unit "free-claude-code is $s (journalctl -u free-claude-code)"
+  code=$(hc "$B" http://127.0.0.1:8083/health); [[ $code == 200 ]] && pass fcc.health "API answers on 127.0.0.1:8083" || fail fcc.health "HTTP $code from 127.0.0.1:8083/health"
+  code=$(hc "$B" 'http://127.0.0.1:8083/v1/models?view=messages'); [[ $code == 401 ]] && pass fcc.api-auth "API refuses requests without the token" || fail fcc.api-auth "unauthenticated API request -> $code, expected 401"
+  code=$(hc "$B" http://127.0.0.1:8083/admin); [[ $code == 404 ]] && pass fcc.api-noadmin "admin UI not reachable on the API listener" || fail fcc.api-noadmin "/admin on 8083 -> $code, expected 404"
+  code=$(HC_TIMEOUT=15 hc "$B" "https://$H/admin/api/config" "" --resolve "$H:443:127.0.0.1"); [[ $code =~ ^(30[1237]|401)$ ]] && pass fcc.admin-auth "admin UI needs Authentik ($code)" || fail fcc.admin-auth "unauthenticated admin request -> $code (run scripts/authentik-claude-proxy.py if the provider is missing)"
+  code=$(HC_TIMEOUT=15 hc "$B" "https://$H/admin/api/config/apply" 'request = "POST"' --resolve "$H:443:127.0.0.1" -H 'Origin: https://example.invalid'); [[ $code == 403 ]] && pass fcc.csrf "foreign Origin refused" || fail fcc.csrf "foreign Origin -> $code, expected 403"
+  code=$(setpriv --reuid=nobody --regid=nogroup --clear-groups curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8082/admin 2>/dev/null); [[ $code == 000 ]] && pass fcc.guard "local users cannot reach the admin port" || fail fcc.guard "an unprivileged user reached 127.0.0.1:8082 ($code); nftables table fcc-admin-guard"
+  s=$(ss -H -tln "sport = :8083" | awk '{print $4}' | grep -vE '^127\.0\.0\.1:|%tailscale0:'); [[ -z $s ]] && pass fcc.api-bind "8083 only on loopback and the tailnet interface" || fail fcc.api-bind "8083 is bound on another interface"
+  if [[ -e /var/lib/fcc-client/enabled ]]; then pass fcc.routing "claude on this server uses the proxy"
+  else skip fcc.routing "off by design: claude still uses Anthropic (no provider set up yet, or 'homelab-claude-proxy off')"; fi
+}
 sec_mornye() {
   hdr "Mornye (modules/apps/music/mornye.nix)"
   if ! systemctl cat podman-mornye.service >/dev/null 2>&1; then skip mornye.enabled "off by design: homelab.music.mornye is not enabled"; return; fi
@@ -1284,6 +1299,7 @@ want backup && sec_backup
 want gaming && sec_gaming
 want rea    && sec_rea
 want rauthy && sec_rauthy
+want fcc    && sec_fcc
 want mornye && sec_mornye
 want parity && sec_parity
 
