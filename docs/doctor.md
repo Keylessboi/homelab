@@ -22,6 +22,17 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261223-2 fcc-tailnet.service fails at boot with "unexpected state: NoState"
+- Status: fixed
+- First seen: 2026-12-23
+- Symptom: after the nightly reboot fcc-tailnet.service failed (`tailscale serve` printed "unexpected state:
+  NoState"), so the Claude proxy API was not offered on the tailnet (log-watcher complaint 20261223-011700-c1a9).
+- Root cause: the unit was only ordered after tailscaled.service; tailscaled counts as started before its backend
+  has loaded state and connected, and `tailscale serve` refuses to run in that state. A oneshot does not retry.
+- Fix: ExecStartPre in modules/apps/free-claude-code.nix waits up to 90 s for BackendState Running, then fails loudly.
+- Prevention: the unit now fails (and the log watcher files it) only if tailscaled is genuinely not up after 90 s.
+- Related: complaint 20261223-011700-c1a9, docs/free-claude-code.md
+
 ## D-20261223-1 CrowdSec could not read the Claude proxy API access log
 - Status: fixed
 - First seen: 2026-12-23

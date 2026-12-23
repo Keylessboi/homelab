@@ -257,6 +257,19 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # At boot tailscaled is "started" before its backend is up; `tailscale serve` then fails with
+        # "unexpected state: NoState" (D-20261223-2). Wait up to 90 s for Running, fail loudly after that.
+        ExecStartPre = pkgs.writeShellScript "fcc-tailnet-wait" ''
+          for _ in $(seq 90); do
+            state=$(${config.services.tailscale.package}/bin/tailscale status --json 2>/dev/null \
+              | ${pkgs.jq}/bin/jq -r '.BackendState // "NoState"' 2>/dev/null || echo NoState)
+            [ "$state" = Running ] && exit 0
+            sleep 1
+          done
+          echo "tailscaled backend not Running after 90 s (state: $state)" >&2
+          exit 1
+        '';
+        TimeoutStartSec = 150;
         ExecStart = "${config.services.tailscale.package}/bin/tailscale serve --bg --tcp ${toString apiPort} tcp://127.0.0.1:${toString apiPort}";
         ExecStop = "${config.services.tailscale.package}/bin/tailscale serve --tcp=${toString apiPort} off";
       };
