@@ -22,6 +22,16 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261223-5 Songs Octo downloads during the music migration never appear in Navidrome
+- Status: open
+- First seen: 2026-12-23
+- Symptom: songs downloaded or hearted through Octo since 2026-12-10 do not show in the library and do not become likes.
+- Root cause: Octo saves to the new dataset (/mnt/music-new) while Navidrome still reads the read-only old-pool
+  overlay; the cutover (docs/music-cutover.md) was never run although transcode-complete exists. Files are intact.
+- Fix: run the cutover in a maintenance window.
+- Prevention: none yet; a smoke check should WARN while transcode-complete exists and the migration is still active.
+- Related: complaint 20261223-113134-e8bb
+
 ## D-20261223-4 Log watcher files Navidrome scrobble_buffer UNIQUE constraint on a repeated scrobble
 - Status: fixed
 - First seen: 2026-12-23
