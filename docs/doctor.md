@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261223-4 Log watcher files Navidrome scrobble_buffer UNIQUE constraint on a repeated scrobble
+- Status: fixed
+- First seen: 2026-12-23
+- Symptom: log-watcher complaint for navidrome.service: `SQL: INSERT INTO scrobble_buffer ...` and "Error sending
+  Scrobble" with `UNIQUE constraint failed: scrobble_buffer.user_id, service, media_file_id, play_time` (2 lines in 2 h).
+- Root cause: ListenBrainz was unreachable (its API host served a certificate for another name, then timed out), so
+  scrobbles stay queued in scrobble_buffer for retry. A client re-submitting the same scrobble (same play time) then
+  collides with the queued row. The queued copy is kept and retried, nothing is lost; navidrome is healthy.
+- Fix: ignore regexes for exactly that unique-key collision in `modules/base/log-watcher/ignore.txt`. The ListenBrainz
+  outage itself is upstream and only logs warnings ("Will be retried").
+- Prevention: other navidrome SQL errors are still reported; a lasting scrobble outage is visible as warnings.
+- Related: complaint 20261223-075150-7d75
+
 ## D-20261223-3 Log watcher files Notesnook identity OIDC request rejections from a scanner
 - Status: fixed
 - First seen: 2026-12-23

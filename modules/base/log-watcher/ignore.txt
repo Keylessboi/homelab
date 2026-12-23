@@ -20,6 +20,10 @@
 ^navidrome\.service: .*msg="Share not found".*id=doesnotexist
 ^navidrome\.service: .*msg="SQL: `SELECT media_file\.\*.*ambiguous column name: id
 ^navidrome\.service: .*msg="HTTP: GET [^"]*/api/song\?.*httpStatus=500
+# Navidrome: a client re-sends a scrobble that is still queued (same user, service, track and play time) while the
+# scrobbler (ListenBrainz) is unreachable; the insert hits the scrobble_buffer unique key and the queued copy is kept.
+^navidrome\.service: .*msg="SQL: `INSERT INTO scrobble_buffer .*UNIQUE constraint failed: scrobble_buffer\.
+^navidrome\.service: .*msg="Error sending Scrobble".*UNIQUE constraint failed: scrobble_buffer\.
 
 # Notesnook identity: a client presenting an expired or invalid token (IdentityServer logs it as fail:).
 ^podman-notesnook-identity\.service: fail: IdentityServer4\.Validation\.TokenValidator
