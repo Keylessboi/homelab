@@ -22,6 +22,15 @@ let
   apiPort = 8083;
   venv = import ./free-claude-code-package.nix { inherit lib pkgs inputs; };
   claudeBin = "${pkgs.claude-code}/bin/claude";
+  # The Copilot sign-in runs this CLI, and upstream accepts exactly the version its SDK is pinned to
+  # (providers/github_copilot/native_cli.py): bump both together with fcc-src.
+  copilot = pkgs.github-copilot-cli.overrideAttrs (_: rec {
+    version = "1.0.83";
+    src = pkgs.fetchurl {
+      url = "https://github.com/github/copilot-cli/releases/download/v${version}/github-copilot-${version}-linux-x64.tgz";
+      hash = "sha256-iI+Pu0V1wzWvukqIY8ZH7wT4HlEkx8eUvcrukMX6RQM=";
+    };
+  });
 
   # `claude` on this server: goes through the proxy while the switch file exists.
   claudeWrapper = lib.hiPrio (pkgs.writeShellScriptBin "claude" ''
@@ -100,6 +109,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    homelab.unfreePackages = [ "github-copilot-cli" ];
     users.groups.fcc.gid = 10002;
     users.groups.fcc-clients.members = lib.unique cfg.clientUsers;
     users.users.fcc = { isSystemUser = true; uid = 10002; group = "fcc"; home = state; };
@@ -110,6 +120,7 @@ in
 
     systemd.services.free-claude-code = {
       description = "Free Claude Code proxy";
+      path = [ copilot ];
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];

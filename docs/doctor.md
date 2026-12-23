@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261222-2 Claude proxy: provider sign-in redirects to localhost, Copilot sign-in unavailable
+- Status: fixed
+- First seen: 2026-12-22
+- Symptom: in the admin UI, ChatGPT "Connect" ended on a localhost page on the owner's device; GitHub Copilot did not connect.
+- Root cause: the UI only offers the default (browser, localhost callback) sign-in; the service had no Copilot CLI.
+- Fix: device code is the default sign-in (package patch); the pinned Copilot CLI version is on the service path.
+- Prevention: the patch fails the build if upstream changes that line; the CLI version is documented next to the pin.
+- Related: docs/free-claude-code.md
+
 ## D-20261222-1 Smoke test FAILs auth.claude-proxy although the admin UI is behind forward auth
 - Status: fixed
 - First seen: 2026-12-22

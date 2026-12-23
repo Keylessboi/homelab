@@ -6,7 +6,9 @@ other model providers. Module: `modules/apps/free-claude-code.nix`; the source r
 
 ## Setup (owner)
 1. Open `https://claude-proxy.sandstorm.chat/` and log in through Authentik (group "authentik Admins").
-2. Providers: add an API key. Model Config: pick `MODEL` (and optionally per tier), then **Apply**.
+2. Providers: add an API key, or for ChatGPT / GitHub Copilot click **Connect** and type the shown code at the shown
+   address (device sign-in; for ChatGPT, device code authorization must be enabled in its security settings).
+   Then Model Config: pick `MODEL` (and optionally per tier), then **Apply**.
 3. Within a minute, if the provider answers, `claude` on the server switches to the proxy by itself.
    By hand: `sudo homelab-claude-proxy on|off|status`. `off` stays off until `on`.
    One command direct to Anthropic: `HOMELAB_CLAUDE_DIRECT=1 claude`.
