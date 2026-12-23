@@ -23,6 +23,10 @@
 
 # Notesnook identity: a client presenting an expired or invalid token (IdentityServer logs it as fail:).
 ^podman-notesnook-identity\.service: fail: IdentityServer4\.Validation\.TokenValidator
+# Notesnook identity: unauthenticated or malformed requests to the OIDC endpoints (scanners walking
+# /.well-known/openid-configuration hit userinfo/authorize/device/token without parameters). IdentityServer
+# logs the request rejection as fail:; the service is healthy and CrowdSec bans the prober (http-probing).
+^podman-notesnook-identity\.service: fail: IdentityServer4\.(Endpoints\.(UserInfoEndpoint|AuthorizeEndpoint|DeviceAuthorizationEndpoint|TokenEndpoint|IntrospectionEndpoint|TokenRevocationEndpoint|EndSessionEndpoint)|Validation\.(AuthorizeRequestValidator|TokenRequestValidator|DeviceAuthorizationRequestValidator|EndSessionRequestValidator))\[
 
 # Octo / yt-dlp shim: content-level failures (a video that is unavailable, a Soulseek peer that does not
 # answer) are expected and not something a config change can fix. A dead Octo shows as a failed unit.

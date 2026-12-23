@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261223-3 Log watcher files Notesnook identity OIDC request rejections from a scanner
+- Status: fixed
+- First seen: 2026-12-23
+- Symptom: four log-watcher complaints for podman-notesnook-identity.service (UserInfoEndpoint "No access token
+  found", DeviceAuthorizationEndpoint, AuthorizeRequestValidator "client_id is missing", AuthorizeEndpoint).
+- Root cause: an external scanner read /.well-known/openid-configuration on the public auth host and hit every
+  listed endpoint without parameters. IdentityServer4 logs the rejected requests at level fail. The service stayed
+  healthy and CrowdSec banned the source (http-probing) at once.
+- Fix: regex with reason in modules/base/log-watcher/ignore.txt for the endpoint and request-validator rejections
+  (next to the existing TokenValidator entry).
+- Prevention: a really broken identity service shows as a failed unit or a failing smoke check (notesnook health probe).
+- Related: complaints 20261223-013639-553e, 20261223-013651-d759, 20261223-013703-f8e2, 20261223-013715-afcc
+
 ## D-20261223-2 fcc-tailnet.service fails at boot with "unexpected state: NoState"
 - Status: fixed
 - First seen: 2026-12-23
