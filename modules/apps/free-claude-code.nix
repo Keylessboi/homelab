@@ -223,19 +223,29 @@ in
     '';
     homelab.security.rateLimitedHosts = lib.mkOptionDefault [ "claude-proxy" ];
 
-    services.caddy.virtualHosts."http://:${toString apiPort}".extraConfig = ''
-      bind 127.0.0.1
-      @api path /v1 /v1/* /v1beta/* /health
-      handle @api {
-        reverse_proxy 127.0.0.1:${toString port} {
-          header_up -X-Forwarded-For
-          flush_interval -1
+    # Explicit log name and mode 0640: the default (access-http:__:<port>.log, Caddy mode 0600) is unreadable for
+    # CrowdSec (user crowdsec, group caddy), D-20261223-1.
+    services.caddy.virtualHosts."http://:${toString apiPort}" = {
+      logFormat = ''
+        output file ${config.services.caddy.logDir}/access-claude-proxy-api.log {
+          mode 0640
         }
-      }
-      handle {
-        respond 404
-      }
-    '';
+        format json
+      '';
+      extraConfig = ''
+        bind 127.0.0.1
+        @api path /v1 /v1/* /v1beta/* /health
+        handle @api {
+          reverse_proxy 127.0.0.1:${toString port} {
+            header_up -X-Forwarded-For
+            flush_interval -1
+          }
+        }
+        handle {
+          respond 404
+        }
+      '';
+    };
 
     # Tailnet only (WireGuard), token required; no firewall port is opened.
     systemd.services.fcc-tailnet = {

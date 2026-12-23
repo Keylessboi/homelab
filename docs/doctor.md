@@ -22,6 +22,20 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261223-1 CrowdSec could not read the Claude proxy API access log
+- Status: fixed
+- First seen: 2026-12-23
+- Symptom: crowdsec.service logged "Error setting up tail for /var/log/caddy/access-http:__:8083.log ... permission
+  denied" (log-watcher complaint 20261223-000604-667e).
+- Root cause: the loopback API site `http://:8083` (modules/apps/free-claude-code.nix) had no `logFormat`, so the
+  NixOS default (`access-<site address>.log`) was used with Caddy's default mode 0600; CrowdSec reads `access-*.log`
+  as user crowdsec (group caddy) and needs 0640.
+- Fix: explicit `access-claude-proxy-api.log` with `mode 0640` and `format json`; the old file chmodded to 0640 at
+  runtime so the existing glob match stops failing (no data touched).
+- Prevention: same rule as D-20261215-1: every Caddy site outside `security.nix`'s host list sets its own
+  `logFormat` with `mode 0640` and a file name without the site scheme.
+- Related: D-20261215-1, docs/free-claude-code.md
+
 ## D-20261222-2 Claude proxy: provider sign-in redirects to localhost, Copilot sign-in unavailable
 - Status: fixed
 - First seen: 2026-12-22
