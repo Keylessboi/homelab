@@ -106,7 +106,7 @@ in
     virtualisation.oci-containers.containers.rauthy-trial = {
       # Pinned by tag and digest (digest of the multi-arch index, read from ghcr.io 2026-12-13).
       # 0.38.3 is the newest release and contains the fix for GHSA-8m35-jwfx-w547 (patched in 0.37.2).
-      image = "ghcr.io/sebadob/rauthy:0.38.4@sha256:59681c630b6665947a28561fd25267741c6163663eb5ec7acd048bb2846fe51c";
+      image = "ghcr.io/sebadob/rauthy:0.38.5@sha256:21d2ecaa95c5dc47f40182d427ae3c3fb8645e0241cbf9833f904e5cd529f423";
       autoStart = true;
       environment = {
         # Plain HTTP on loopback; PUB_URL is host:port (scheme comes from LISTEN_SCHEME), behind Caddy (uiPort).

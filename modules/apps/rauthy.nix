@@ -110,7 +110,7 @@ in
     virtualisation.oci-containers.containers.rauthy = {
       # Same image pin and update rule as the trial (patch-only, scripts/update-images.rules); 0.38.3 contains the
       # fix for GHSA-8m35-jwfx-w547.
-      image = "ghcr.io/sebadob/rauthy:0.38.4@sha256:59681c630b6665947a28561fd25267741c6163663eb5ec7acd048bb2846fe51c";
+      image = "ghcr.io/sebadob/rauthy:0.38.5@sha256:21d2ecaa95c5dc47f40182d427ae3c3fb8645e0241cbf9833f904e5cd529f423";
       autoStart = true;
       environment = {
         LISTEN_ADDRESS = "127.0.0.1";
