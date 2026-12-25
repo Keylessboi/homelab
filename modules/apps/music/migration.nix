@@ -114,7 +114,7 @@ in
 {
   options.homelab.music.migration.active = lib.mkOption {
     type = lib.types.bool;
-    default = true;
+    default = false;   # cutover done 2026-12-25
     description = ''
       The music library is still being migrated from the old pool: overlay it read-only, copy it in
       the background (into its own dataset), keep the library writers off and the slskd shares empty. Set to false at the

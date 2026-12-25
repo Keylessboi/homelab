@@ -30,7 +30,8 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
   overlay. The conversion finished 2026-12-11 but the cutover (docs/music-cutover.md) stayed a manual step: AGENTS.md
   still told agents to wait for the `copy-complete` marker of the abandoned rsync run, and no check reported it.
 - Fix: cutover run 2026-12-25 (owner approved); migration mode off; stale marker wording removed.
-- Prevention: smoke check `music.cutover` WARNs while the conversion is finished and migration mode is still on.
+- Prevention: smoke check `music.cutover` WARNs while the conversion is finished and migration mode is still on. Run `nix flake check --no-build` before pushing: the option
+  does not exist in the `-base` profile, so it cannot be set in the host file.
 - Related: complaint 20261223-113134-e8bb
 
 ## D-20261223-4 Log watcher files Navidrome scrobble_buffer UNIQUE constraint on a repeated scrobble

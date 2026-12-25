@@ -6,9 +6,6 @@
     ../../modules/base
   ];
 
-  # Music cutover done 2026-12-25 (docs/music-cutover.md): the library is tank/media/music (Opus).
-  homelab.music.migration.active = false;
-
   networking.hostName = "awesomemediaserver";
   # Kept from the previous install so existing ZFS pools import cleanly.
   networking.hostId = "a8c04301";
