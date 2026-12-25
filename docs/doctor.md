@@ -26,10 +26,11 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 - Status: open
 - First seen: 2026-12-23
 - Symptom: songs downloaded or hearted through Octo since 2026-12-10 do not show in the library and do not become likes.
-- Root cause: Octo saves to the new dataset (/mnt/music-new) while Navidrome still reads the read-only old-pool
-  overlay; the cutover (docs/music-cutover.md) was never run although transcode-complete exists. Files are intact.
-- Fix: run the cutover in a maintenance window.
-- Prevention: none yet; a smoke check should WARN while transcode-complete exists and the migration is still active.
+- Root cause: Octo saves to the new dataset (/mnt/music-new) while Navidrome still read the read-only old-pool
+  overlay. The conversion finished 2026-12-11 but the cutover (docs/music-cutover.md) stayed a manual step: AGENTS.md
+  still told agents to wait for the `copy-complete` marker of the abandoned rsync run, and no check reported it.
+- Fix: cutover run 2026-12-25 (owner approved); migration mode off; stale marker wording removed.
+- Prevention: smoke check `music.cutover` WARNs while the conversion is finished and migration mode is still on.
 - Related: complaint 20261223-113134-e8bb
 
 ## D-20261223-4 Log watcher files Navidrome scrobble_buffer UNIQUE constraint on a repeated scrobble

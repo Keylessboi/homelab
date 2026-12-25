@@ -942,6 +942,7 @@ sec_timers() {
     n=$(wc -l < /var/lib/music-opus/errors.txt 2>/dev/null || echo 0); mf=$(sed -nE 's/.* failed=([0-9]+).*/\1/p' /var/lib/music-migration/transcode-complete 2>/dev/null | head -1)
     (( n == 0 && ${mf:-0} == 0 )) && pass music.errors "no conversion errors" || warn music.errors "${mf:-0} files failed the migration transcode (copied as-is), $n entries in /var/lib/music-opus/errors.txt (owner decides: owner/agent re-converts or accepts)"
     journalctl -u music-dataset -b --no-pager -o cat 2>/dev/null | grep -q 'CUTOVER PENDING' && warn music.cutover "music-dataset: cutover pending (docs/music-cutover.md step 3)"
+    (( MIG )) && [[ -e /var/lib/music-migration/transcode-complete ]] && warn music.cutover "transcode finished but the migration is still active: new downloads stay invisible until the cutover (docs/music-cutover.md)"
   fi
   timer_check timer.log-watcher homelab-log-watcher 900             # every 3 min
   smoke_fresh

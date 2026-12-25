@@ -26,9 +26,8 @@ Built after the cutover, once all apps are restored and verified.
   templates and the custom container wrappers in CI (`nix build .#nixosConfigurations.awesomemediaserver.config.networking.nftables...`).
 - **Drop the openexr overlay** in `modules/apps/immich.nix` once nixpkgs fixes the
   build-dependency versions.
-- **Music cutover** when `/var/lib/music-migration/copy-complete` exists: see
-  `docs/music-cutover.md`. Then retire the old pool and mirror its disk into `tank`
-  (owner approves the exact by-id path).
+- **Retire the old pool** (music cutover done 2026-12-25) and mirror its disk into `tank` (owner approves
+  the exact by-id path): checklist in `docs/music-cutover.md`.
 - **Backups off the box.** Everything is on one server: tank is a single disk until the
   mirror, and there is no offsite copy yet (owner: backup server later).
 - **Clean stub dirs** left on the root dataset under `/tank` from the one boot where tank

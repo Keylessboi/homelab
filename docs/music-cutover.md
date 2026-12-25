@@ -110,7 +110,7 @@ imports the old pool by guid and read-only anyway.
 NOT part of the cutover. Needs the owner's explicit approval of the exact device (see CLAUDE.md safety
 rules). Checklist, not commands to run blindly:
 
-- [ ] Cutover finished, `copy-complete` present, a few days of normal operation, no reads from `/oldtank`
+- [ ] Cutover finished, `transcode-complete` present, a few days of normal operation, no reads from `/oldtank`
       (`lsof +D /oldtank` empty, no overlay mounted).
 - [ ] A recent verified backup/replica of everything on `tank` (`zpool status -v`, a clean scrub, replicas
       current). The old pool is the only other copy of the music until this step.
