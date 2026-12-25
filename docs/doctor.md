@@ -22,6 +22,14 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261225-2 music-import-ledger fails: no subcommand given
+- Status: fixed
+- First seen: 2026-12-25
+- Symptom: music-import-ledger.service exits 2, "the following arguments are required: m".
+- Root cause: the unit runs the script without arguments, the script required one; hidden while off during the migration.
+- Fix: no argument means sync (modules/apps/music/scripts/music-import-ledger.py).
+- Prevention: failing units are filed by the log watcher and the smoke test.
+
 ## D-20261225-1 beets-import fails after the music cutover
 - Status: fixed
 - First seen: 2026-12-25
@@ -31,7 +39,7 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 - Prevention: a failing unit is filed by the log watcher and the smoke test.
 
 ## D-20261223-5 Songs Octo downloads during the music migration never appear in Navidrome
-- Status: open
+- Status: fixed
 - First seen: 2026-12-23
 - Symptom: songs downloaded or hearted through Octo since 2026-12-10 do not show in the library and do not become likes.
 - Root cause: Octo saves to the new dataset (/mnt/music-new) while Navidrome still read the read-only old-pool

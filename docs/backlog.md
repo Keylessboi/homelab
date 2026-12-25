@@ -26,6 +26,8 @@ Built after the cutover, once all apps are restored and verified.
   templates and the custom container wrappers in CI (`nix build .#nixosConfigurations.awesomemediaserver.config.networking.nftables...`).
 - **Drop the openexr overlay** in `modules/apps/immich.nix` once nixpkgs fixes the
   build-dependency versions.
+- **Navidrome purge after the cutover** (owner decides): `homelab.music.opus.remapPending` stays true, so rows of
+  missing files are kept. Setting it to false purges them together with their likes; recover or re-like first.
 - **Retire the old pool** (music cutover done 2026-12-25) and mirror its disk into `tank` (owner approves
   the exact by-id path): checklist in `docs/music-cutover.md`.
 - **Backups off the box.** Everything is on one server: tank is a single disk until the

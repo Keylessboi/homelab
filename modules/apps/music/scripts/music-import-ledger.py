@@ -85,11 +85,12 @@ def sync():
 
 
 ap = argparse.ArgumentParser()
-sub = ap.add_subparsers(dest="m", required=True)
+sub = ap.add_subparsers(dest="m")   # the timer runs it without arguments: sync
 sub.add_parser("sync")
 a = sub.add_parser("add-hash"); a.add_argument("hash"); a.add_argument("--title", default="manual")
 sub.add_parser("list")
 x = ap.parse_args()
+x.m = x.m or "sync"
 if x.m == "sync":
     sync()
 elif x.m == "add-hash":
