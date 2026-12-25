@@ -35,12 +35,16 @@ in
 
     systemd.tmpfiles.settings."10-beets" = {
       "/tank/apps/beets".d = { user = "media"; group = "media"; mode = "0755"; };
+      "/tank/apps/beets/state".d = { user = "media"; group = "media"; mode = "0755"; };
       "/tank/media/downloads/beets-inbox".d = { user = "media"; group = "media"; mode = "0775"; };
     };
 
     systemd.services.beets-import = {
       description = "Import the beets inbox into the music library";
       unitConfig.RequiresMountsFor = [ "/tank/apps/beets" "/tank/media" ];
+      # beets needs a writable settings directory (the media user has no home). Not /tank/apps/beets itself:
+      # beets would also load the unused old config.yaml there.
+      environment.BEETSDIR = "/tank/apps/beets/state";
       serviceConfig = {
         Type = "oneshot";
         User = "media";

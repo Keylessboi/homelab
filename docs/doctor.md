@@ -22,6 +22,14 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261225-1 beets-import fails after the music cutover
+- Status: fixed
+- First seen: 2026-12-25
+- Symptom: beets-import.service fails with PermissionError creating /var/empty/.config; the first cutover switch failed on it.
+- Root cause: the unit runs as a user with no home and set no BEETSDIR; hidden while the job was off during the migration.
+- Fix: BEETSDIR=/tank/apps/beets/state (modules/apps/music/beets.nix).
+- Prevention: a failing unit is filed by the log watcher and the smoke test.
+
 ## D-20261223-5 Songs Octo downloads during the music migration never appear in Navidrome
 - Status: open
 - First seen: 2026-12-23
