@@ -35,7 +35,7 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 - First seen: 2026-12-25
 - Symptom: beets-import.service fails with PermissionError creating /var/empty/.config; the first cutover switch failed on it.
 - Root cause: the unit runs as a user with no home and set no BEETSDIR; hidden while the job was off during the migration.
-- Fix: BEETSDIR=/tank/apps/beets/state (modules/apps/music/beets.nix).
+- Fix: BEETSDIR=/tank/apps/beets/state (modules/apps/music/beets.nix), also in the smoke test's beet calls.
 - Prevention: a failing unit is filed by the log watcher and the smoke test.
 
 ## D-20261223-5 Songs Octo downloads during the music migration never appear in Navidrome

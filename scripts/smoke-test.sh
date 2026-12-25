@@ -832,10 +832,10 @@ data = \"{\\\"username\\\":\\\"$(cq "$su")\\\",\\\"password\\\":\\\"$(cq "$sp")\
   fi
   cfgf=$(systemctl cat beets-import 2>/dev/null | grep -oE -- '--config [^ ]+' | head -1 | cut -d' ' -f2); beetbin=$(systemctl cat beets-import 2>/dev/null | grep -oE '/nix/store/[^ ]*/bin/beet' | head -1)
   if [[ -x $beetbin && -n $cfgf ]]; then
-    v=$(runuser -u media -- "$beetbin" --config "$cfgf" version 2>&1 | head -1)
+    v=$(runuser -u media -- env BEETSDIR=/tank/apps/beets/state "$beetbin" --config "$cfgf" version 2>&1 | head -1)
     [[ $v == beets* ]] && pass beets.bin "$v" || fail beets.bin "beet version failed: $v"
     if [[ -r /tank/apps/beets/library.db ]]; then
-      st=$(runuser -u media -- "$beetbin" --config "$cfgf" stats 2>&1 | awk '/^Tracks:/{print $2}')
+      st=$(runuser -u media -- env BEETSDIR=/tank/apps/beets/state "$beetbin" --config "$cfgf" stats 2>&1 | awk '/^Tracks:/{print $2}')
       [[ -n $st ]] && pass beets.db "library.db readable, tracks: $st" || warn beets.db "library.db exists but 'beet stats' failed"
     else warn beets.db "no /tank/apps/beets/library.db yet (created by the first import)"; fi
   else warn beets.bin "TODO: could not locate the beet binary/config from beets-import.service"; fi
