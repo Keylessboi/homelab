@@ -22,6 +22,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-4 Navidrome logs "Requested MediaFileID not found" for a stale client song id
+- Status: fixed
+- First seen: 2026-12-26
+- Symptom: navidrome.service logged level=error "Requested MediaFileID not found" once, paired with a
+  Subsonic getSong "Song not found" (error 70); the log watcher filed it as an issue.
+- Root cause: a client requested a song id that has no row in media_file at all (not even flagged missing).
+  Navidrome ids are derived from the file path; the library moved to the Opus dataset and was rescanned
+  (2026-12-25), so ids cached by players before that no longer exist. Navidrome answers correctly with error 70.
+- Fix: ignore regex for that line in modules/base/log-watcher/ignore.txt. No runtime change; Navidrome was healthy.
+- Prevention: a real library problem still shows in the Navidrome scan errors and the smoke test.
+- Related: complaint 20261226-165355-f0ba, docs/music-cutover.md
+
 ## D-20261226-3 cellarr MissingItemSearch times out on dead migrated Prowlarr indexers
 - Status: mitigated
 - First seen: 2026-12-26

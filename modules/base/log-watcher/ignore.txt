@@ -151,6 +151,10 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 ^navidrome\.service: .*level=error msg="Error sending transcoded file" error="write tcp [^"]*: (write: broken pipe|write: connection reset by peer)"
 ^navidrome\.service: .*level=error msg="Error scanning" error="already scanning"
 ^navidrome\.service: .*level=error msg="Error retrieving albums" error="context canceled"
+# A client asks for a song id that is not in the library (D-20261226-4): ids are derived from the file path,
+# so ids cached by a player before the Opus cutover rescan no longer exist. Navidrome answers Subsonic error 70
+# ("Song not found") and the client refreshes. Not a server fault; a broken library shows in scan/smoke checks.
+^navidrome\.service: .*level=error msg="Requested MediaFileID not found ?"
 # Wolf tears a session down: smithay's EGL terminate on a display already gone, and an upstream C++
 # promise double-get in the teardown path. One-offs at stream end; a broken Wolf shows as a failed or
 # restarting podman-wolf.service (D-20261215-7).
