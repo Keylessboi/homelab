@@ -22,6 +22,28 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-3 cellarr MissingItemSearch times out on dead migrated Prowlarr indexers
+- Status: mitigated
+- First seen: 2026-12-26
+- Symptom: podman-cellarr.service logged "MissingItemSearch ... job execution timed out ... timeout_secs=1800";
+  the job failed permanently after 5 attempts. Every album search logged "indexer search failed" for each
+  Prowlarr indexer.
+- Root cause: cellarr's database, migrated from the old cluster, still held 16 enabled Torznab indexers that point
+  at the old in-cluster Prowlarr service name (not in `lib.nix` `compatHosts`, so it does not resolve) with old
+  Prowlarr indexer ids. The re-seeded Prowlarr answers those ids with 404/410, so even a host alias would not have
+  fixed them. Each indexer cost about 5 s per album before it failed, so one search pass could not finish within
+  the 30-minute job timeout. In addition, Prowlarr has no cellarr application yet, so it has never pushed its
+  current indexers to cellarr. `prowlarr-setup.sh` step (e) fails with HTTP 000 because the airvpn namespace
+  cannot reach the cellarr address (it has a route to the podman subnet, but packets are dropped).
+- Fix: runtime only, no repo code change. The 16 stale indexers are disabled in cellarr (not deleted; a root-only
+  backup of the indexer list is in the local prowlarr trials directory). Search now runs only on the indexers
+  that work.
+- Open: the forwarding from the namespace to cellarr is VPN/firewall territory and is left to the owner. Once it
+  works, run `sudo scripts/prowlarr-setup.sh --no-prune` so Prowlarr registers cellarr (fullSync) and pushes its
+  enabled indexers. After that, the disabled stale entries can be deleted in the cellarr UI.
+- Prevention: the smoke test `prowlarr.api` health and the log watcher report failing indexers.
+- Related: complaint 20261226-030734-e246, `docs/prowlarr.md`.
+
 ## D-20261226-2 lucida-solver prints a BrokenPipeError traceback after a slow challenge
 - Status: fixed
 - First seen: 2026-12-25
