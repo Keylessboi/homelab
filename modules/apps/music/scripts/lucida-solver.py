@@ -42,6 +42,8 @@ class H(BaseHTTPRequestHandler):
         try:
             st, code, html = solve(UP + self.path)
         except Exception as e:
+            # FlareSolverr answers 500 when a challenge times out: one line, not a traceback.
+            print(f"lucida-solver: upstream failed: {type(e).__name__}: {e}", flush=True)
             return self._send(502, json.dumps({"error": str(e)}).encode(), "application/json")
         if st != "ok":
             return self._send(502, json.dumps({"error": "challenge not solved"}).encode(),
@@ -53,8 +55,13 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The client (Lidarr plugin) gave up before a slow solve finished; nothing to send.
+            self.close_connection = True
+            print(f"lucida-solver: client closed the connection before the {code} reply", flush=True)
 
 print(f"lucida-solver: {UP} via {FS} on :{PORT}", flush=True)
 ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

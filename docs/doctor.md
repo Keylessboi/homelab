@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-2 lucida-solver prints a BrokenPipeError traceback after a slow challenge
+- Status: fixed
+- First seen: 2026-12-25
+- Symptom: podman-lucida-solver.service logged "Traceback ... HTTPError 500 ... BrokenPipeError" (once on
+  12-25, once on 12-26); the log watcher filed it. The same search succeeded on the client's retry.
+- Root cause: FlareSolverr timed out solving the upstream challenge (90 s) and answered 500; by then the Lidarr
+  plugin had already closed its connection, so writing the 502 reply raised BrokenPipeError, which the stdlib
+  HTTP server prints as a full traceback. Upstream slowness, not a solver fault.
+- Fix: modules/apps/music/scripts/lucida-solver.py logs the upstream failure as one line and treats a client
+  disconnect while replying as normal (one line, connection closed) instead of an unhandled exception.
+- Prevention: real exceptions elsewhere in the handler still produce tracebacks and are filed by the log watcher.
+- Related: complaint 20261226-023853-9da1.
+
 ## D-20261226-1 Dashboard status snapshot times out while the HDDs are busy
 - Status: fixed
 - First seen: 2026-12-26
