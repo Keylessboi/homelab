@@ -41,7 +41,7 @@ LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
 GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
-LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452 8082"
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452 8082 7010"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
 STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files claude-proxy"
 AUTH_HOSTS="lidarr navidrome qui octo dash claude-proxy"                 # protectedSite users (forward auth)
@@ -598,6 +598,10 @@ sec_apps() {
   for u in $NATIVE_UNITS; do
     s=$(systemctl is-active "$u" 2>/dev/null); [[ $s == active ]] && pass "unit.$u" active || fail "unit.$u" "${s:-not found}"
   done
+  if systemctl cat stremio-addon.service >/dev/null 2>&1; then
+    c=$(hc "$B" http://127.0.0.1:7010/manifest.json)
+    [[ $c == 200 ]] && pass stremio.health "add-on answers on 127.0.0.1:7010" || fail stremio.health "HTTP $c from 127.0.0.1:7010/manifest.json (journalctl -u stremio-addon)"
+  else skip stremio.health "off by design: homelab.stremioAddon is not enabled"; fi
   for c in $CONTAINERS; do
     s=$(systemctl is-active "podman-$c" 2>/dev/null); read -r st rc <<<"$(cstate "$c")"
     if [[ $s == active && $st == running ]]; then (( ${rc:-0} > 5 )) && warn "ctr.$c" "running but restarted $rc times" || pass "ctr.$c" "running (restarts: ${rc:-0})"

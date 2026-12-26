@@ -23,6 +23,7 @@ in
     ./rauthy.nix
     ./container-stop.nix
     ./free-claude-code.nix
+    ./stremio-addon.nix
     ./music/vpn.nix
     ./music/qbittorrent.nix
     ./music/slskd.nix
