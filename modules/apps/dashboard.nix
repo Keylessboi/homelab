@@ -203,7 +203,9 @@ in
         ExecStart = "${collector}/bin/homelab-dashboard-status";
         StateDirectory = "homelab-dashboard-status";
         StateDirectoryMode = "0755";
-        TimeoutStartSec = "90s";
+        # HDD metadata reads can take minutes while the Opus converter or a scrub runs; the timer
+        # is OnUnitActiveSec, so a slow run only delays the next one (docs/doctor.md D-20261226-1).
+        TimeoutStartSec = "5min";
         Nice = 19;
         IOSchedulingClass = "idle";
         CPUQuota = "20%";

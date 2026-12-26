@@ -22,6 +22,19 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-1 Dashboard status snapshot times out while the HDDs are busy
+- Status: fixed
+- First seen: 2026-12-26
+- Symptom: homelab-dashboard-status.service "Failed with result 'timeout'" after 90 s, almost every run from
+  01:50 while music-opus-convert was reading the library (normal run about 14 s).
+- Root cause: the replica check ran one `zfs list -t snapshot` per replica dataset (18 datasets plus one listing,
+  each with its own 15-30 s subprocess timeout), all reading tank metadata from the HDDs; under contention the
+  sum passed TimeoutStartSec=90s. The process sat in D state in `zfs list`.
+- Fix: one recursive `zfs list -t snapshot -r tank/replicas` (modules/apps/dashboard/status_collect.py) and
+  TimeoutStartSec 5min (modules/apps/dashboard.nix); the timer is OnUnitActiveSec, so a slow run never overlaps.
+- Prevention: failing units are filed by the log watcher; per-call timeouts still mark a check "unknown".
+- Related: complaint 20261226-020656-6153.
+
 ## D-20261225-2 music-import-ledger fails: no subcommand given
 - Status: fixed
 - First seen: 2026-12-25

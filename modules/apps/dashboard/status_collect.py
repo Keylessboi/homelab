@@ -104,8 +104,8 @@ def maintenance():
 
 
 # ------------------------------------------------------------------ zfs helpers
-def zfs_snap_times(args):
-    rc, out, _ = run([ZFS, "list", "-H", "-p", "-t", "snapshot", "-o", "name,creation"] + args, 30)
+def zfs_snap_times(args, timeout=30):
+    rc, out, _ = run([ZFS, "list", "-H", "-p", "-t", "snapshot", "-o", "name,creation"] + args, timeout)
     if rc != 0:
         raise RuntimeError("zfs")
     res = []
@@ -125,14 +125,10 @@ def check(cid, label, fn):
 
 
 def c_replicas():
-    rc, out, _ = run([ZFS, "list", "-H", "-o", "name", "-r", "-t", "filesystem", REPLICAS], 20)
-    if rc != 0:
-        raise RuntimeError("zfs")
-    newest = 0
-    for ds in out.split():
-        snaps = zfs_snap_times(["-d", "1", ds])
-        if snaps:
-            newest = max(newest, max(t for _, t in snaps))
+    # One recursive listing instead of one call per replica dataset: under HDD contention
+    # (Opus converter, scrubs) the serial per-dataset calls exceeded the unit's start timeout.
+    snaps = zfs_snap_times(["-r", REPLICAS], 120)
+    newest = max((t for _, t in snaps), default=0)
     if not newest:
         return False, "No replica snapshots found", None
     age = int(NOW - newest)
