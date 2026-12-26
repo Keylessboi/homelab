@@ -155,6 +155,10 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # so ids cached by a player before the Opus cutover rescan no longer exist. Navidrome answers Subsonic error 70
 # ("Song not found") and the client refreshes. Not a server fault; a broken library shows in scan/smoke checks.
 ^navidrome\.service: .*level=error msg="Requested MediaFileID not found ?"
+# Navidrome's best-effort "last access" stamp on the user row (D-20261226-5) has a short timeout and loses to
+# a scanner subprocess holding the SQLite write lock; Navidrome then logs a warning and serves the request
+# normally. Only this exact statement with a deadline error; any other SQL error still reaches the watcher.
+^navidrome\.service: .*level=error msg="SQL: `UPDATE user SET last_access_at = \{:p0\} WHERE id = \{:p1\}`".*error="context deadline exceeded"
 # Wolf tears a session down: smithay's EGL terminate on a display already gone, and an upstream C++
 # promise double-get in the teardown path. One-offs at stream end; a broken Wolf shows as a failed or
 # restarting podman-wolf.service (D-20261215-7).

@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-5 Navidrome "UPDATE user SET last_access_at" times out during a library scan
+- Status: fixed
+- First seen: 2026-12-25
+- Symptom: navidrome.service logged level=error "SQL: UPDATE user SET last_access_at ..." with "context deadline
+  exceeded" (elapsed 1-9 s), followed by the warning "Could not update user's lastAccessAt"; the log watcher filed it.
+- Root cause: Navidrome 0.65 runs scans in a separate scanner subprocess that writes to the same SQLite database.
+  While it holds the write lock (here a short scan right after new files arrived, plus a selective rescan), the
+  main process's best-effort last-access update hits its short context timeout. Every sighting (5 in 7 days)
+  ended within a second of a scan finishing. Requests are still served; only the last-access timestamp is skipped.
+- Fix: ignore regex for that exact statement with "context deadline exceeded" in
+  modules/base/log-watcher/ignore.txt. No runtime change; Navidrome stayed active and healthy.
+- Prevention: other SQL errors and timeouts still reach the watcher; a stuck database shows as failed API
+  requests in the smoke test.
+- Related: complaint 20261226-170656-cf8b, D-20261226-4
+
 ## D-20261226-4 Navidrome logs "Requested MediaFileID not found" for a stale client song id
 - Status: fixed
 - First seen: 2026-12-26
