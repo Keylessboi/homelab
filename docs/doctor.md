@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261227-2 Dev sandbox OpenCode server OOM-killed at the dev.slice limit, filed by the log watcher
+- Status: fixed
+- First seen: 2026-12-27
+- Symptom: log-watcher issue on unit `kernel`: "Memory cgroup out of memory: Killed process N (opencode) ... UID:1100",
+  once.
+- Root cause: agent work in `dev.slice` (several claude/python processes plus the OpenCode server at about 2 GB RSS)
+  reached the slice MemoryMax (7 GiB); a python task triggered the memcg OOM killer (oom_memcg=/dev.slice) and the
+  kernel killed the biggest task, the `opencode` server of `godmode-opencode.service`. Restart=always started it
+  again 11 s later (NRestarts=1). The sandbox limit worked as designed; no homelab service was affected.
+- Fix: ignore regex in `modules/base/log-watcher/ignore.txt` for memcg OOM kills of `opencode` owned by uid 1100
+  only, next to the java and qemu rules.
+- Prevention: other binaries and uids still reach the watcher; a restart loop of `godmode-opencode.service` is still
+  reported, and steady growth of the server is covered by `homelab-leakwatch`.
+- Related: complaint 20261227-090307-37de, D-20261227-1, docs/devenv.md, docs/godmode.md
+
 ## D-20261227-1 Dev sandbox java (jadx) OOM-killed at the dev.slice limit, filed by the log watcher
 - Status: fixed
 - First seen: 2026-12-27

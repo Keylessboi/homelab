@@ -150,6 +150,9 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 ^kernel: Memory cgroup out of memory: Killed process \d+ \(\.qemu-system-
 # Java (jadx/Ghidra REA runs in godmode-opencode.service, D-20261227-1): only when owned by uid 1100 (user dev).
 ^kernel: Memory cgroup out of memory: Killed process \d+ \(java\) .*UID:1100
+# The OpenCode server itself (godmode-opencode.service, D-20261227-2) when the dev.slice limit picks it as the
+# biggest task; Restart=always brings it back within seconds. Only uid 1100; a restart loop is still reported.
+^kernel: Memory cgroup out of memory: Killed process \d+ \(opencode\) .*UID:1100
 
 # Navidrome client behaviour (D-20261215-7): a player closes the connection mid-stream (skip, seek, app
 # closed) so the transcoder's write fails; a scan is requested while one runs; a client abandons a page
