@@ -22,6 +22,20 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261227-1 Dev sandbox java (jadx) OOM-killed at the dev.slice limit, filed by the log watcher
+- Status: fixed
+- First seen: 2026-12-27
+- Symptom: log-watcher issue on unit `kernel`: "Memory cgroup out of memory: Killed process N (java) ... UID:1100",
+  three times in two minutes.
+- Root cause: a jadx decompile (REA) started from `godmode-opencode.service` in `dev.slice` grew to 2-4 GB RSS per
+  JVM; the slice reached its MemoryMax (7 GiB) and the kernel killed the biggest task (oom_memcg=/dev.slice). The
+  sandbox limit worked as designed; no homelab service was affected.
+- Fix: ignore regex in `modules/base/log-watcher/ignore.txt` for memcg OOM kills of `java` owned by uid 1100 only,
+  next to the existing qemu rule.
+- Prevention: OOM kills of other binaries or uids still reach the watcher; for big decompiles give jadx a smaller
+  heap (`-Xmx` via `JAVA_OPTS`) or fewer threads (`-j`) so it fits under the dev.slice limit.
+- Related: complaint 20261227-001247-992d, docs/devenv.md, docs/rea.md
+
 ## D-20261226-6 gatttool segfault core dump filed by the log watcher
 - Status: fixed
 - First seen: 2026-12-26
