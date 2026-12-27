@@ -22,6 +22,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261226-6 gatttool segfault core dump filed by the log watcher
+- Status: fixed
+- First seen: 2026-12-26
+- Symptom: log-watcher issue on a `systemd-coredump@...` unit: "Process N (gatttool) of user 0 terminated
+  abnormally without generating a coredump" (a twin crash as uid 1100 dumped core seconds earlier).
+- Root cause: BlueZ's deprecated `gatttool --primary`, run by hand from the dev sandbox (user dev, once via sudo),
+  segfaults with a NULL dereference in `enc_read_by_grp_req` (connect_cb -> gatt_discover_primary) when the LE
+  connection is not usable. Upstream tool bug during a developer experiment; no homelab unit runs gatttool.
+- Fix: ignore regex in `modules/base/log-watcher/ignore.txt` for gatttool core dumps of uid 0/1100 only.
+- Prevention: crashes of other binaries or uids still reach the watcher; prefer `bluetoothctl` over gatttool.
+- Related: complaint 20261227-000259-2619
+
 ## D-20261226-5 Navidrome "UPDATE user SET last_access_at" times out during a library scan
 - Status: fixed
 - First seen: 2026-12-25

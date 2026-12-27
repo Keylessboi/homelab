@@ -93,6 +93,10 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # eglfs/KMS backend finds no usable display and qFatal()s at startup. Developer experiment, not a homelab
 # service; the server runs no Moonlight client (Wolf is the host). Only uid 1100, only this binary.
 ^systemd-coredump@[^:]*: Process \d+ \(\.moonlight-wrap\) of user 1100 dumped core
+# BlueZ gatttool (deprecated upstream) run by hand from the dev sandbox, also via sudo as root (D-20261226-6):
+# it segfaults in enc_read_by_grp_req (NULL deref) on "--primary" when the LE connection is not usable.
+# Developer experiment, no homelab unit runs gatttool. Only this binary, only uid 0 or 1100.
+^systemd-coredump@[^:]*: Process \d+ \(gatttool\) of user (0|1100) (dumped core|terminated abnormally)
 # Same teardown, seen from sway's IPC client (swaymsg/helpers in the app container): once the nested sway is
 # gone its IPC socket closes and the client logs this. Only flagged inside WolfSteam_<id> containers.
 ^WolfSteam_\d+: .*\[ERROR\] \[common/ipc-client\.c:\d+\] Unable to receive IPC response
