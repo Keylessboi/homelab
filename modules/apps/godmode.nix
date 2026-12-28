@@ -134,7 +134,7 @@ in
     };
     opencodeVersion = lib.mkOption {
       type = lib.types.str;
-      default = "2.4.3";
+      default = "2.6.7";
       description = "OpenCode release (npm @opencode/cli) the harness is tested against.";
     };
     port = lib.mkOption {

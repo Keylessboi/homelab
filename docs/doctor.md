@@ -22,6 +22,13 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261228-1 nightly updates skipped the pinned agent tools
+- Status: fixed
+- Symptom: OpenCode stayed at its pinned release until the owner updated it from T3 Code; the next setup run would have put the old one back.
+- Root cause: `update-images.py` only follows container images and `flake.lock`; OpenCode, T3 Code and `agy` are version pins in modules.
+- Fix: `PINS` in `scripts/update-images.py`; OpenCode pin moved to the release the owner installed; `t3code` restarts on deploy.
+- Prevention: every new version pin in a module gets a `PINS` entry.
+
 ## D-20261225-3 cellarr RssSync/MissingItemSearch time out on slow sidecar release searches
 - Status: open
 - First seen: 2026-12-25 (12 timeouts 12-25..12-28; latest MissingItemSearch 2026-12-28 07:14 UTC)

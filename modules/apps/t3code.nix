@@ -109,8 +109,6 @@ in
       after = [ "homelab-dev-dataset.service" "network-online.target" ];
       requires = [ "homelab-dev-dataset.service" ];
       wants = [ "network-online.target" ];
-      # A deploy must not kill running agent sessions.
-      restartIfChanged = false;
       environment = {
         HOME = home;
         PATH = lib.mkForce path;

@@ -25,5 +25,6 @@ Agents share the `dev.slice` memory cap with OpenCode (`docs/devenv.md`). They c
 (`NoNewPrivileges`); `homelab.t3code.allowSudo = true` changes that. Work under `/srv/dev/<project>`.
 
 ## Updating
-The version and hash are pinned in the module and are not covered by the nightly updater: bump both
-(hash from the release's `SHA256SUMS`), deploy, then `systemctl restart t3code` in the maintenance window.
+The nightly updater (`docs/updates.md`) bumps the T3 Code, `agy` and OpenCode pins with their hashes; a new major
+(or a new minor while 0.x) is only listed in `update/flagged.txt`. A deploy that changes `t3code` restarts it, which
+ends running agent turns; automatic updates deploy inside the maintenance window.

@@ -42,6 +42,10 @@ A registry error on one image is reported and the others continue. Per-image ove
 the owner's own image; `patch-only` = databases/object store/Python/Authentik; `digest-only`).
 Check what a run would do: `python3 scripts/update-images.py` (dry), or on a copy `--apply --root DIR`.
 
+## Pinned releases
+OpenCode (`godmode.nix`), T3 Code and the Antigravity CLI (`t3code.nix`) are not container images and not in
+`flake.lock`. `PINS` in `scripts/update-images.py` updates their version and hash on the same track rules.
+
 ## Reboots (kernel/initrd changed)
 After a clean verification, and also at every later tick while a kernel waits, `homelab-update-verify reboot` reboots
 when ALL hold: `homelab.updates.autoReboot` (default true); the last update verified clean; inside the window; not

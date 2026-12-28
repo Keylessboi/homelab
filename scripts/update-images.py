@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bump the container images pinned in modules/**/*.nix to the latest release of the same track.
+"""Bump the container images pinned in modules/**/*.nix, and the release pins in PINS, to the latest release of the same track.
 
 Finds every string literal that looks like a registry image ("host.tld/path[:tag][@sha256:digest]"),
 resolves the registry (anonymous bearer-token API; no skopeo needed) and rewrites it to
@@ -141,6 +141,67 @@ def pick(cur, cands, policy):
     return best, flag
 
 
+# Release binaries and npm packages pinned by version in modules (no container image to follow).
+def get(url):
+    return http(url, {"User-Agent": "homelab-updates"}).read().decode()
+
+
+def latest_opencode():
+    v = json.loads(get("https://registry.npmjs.org/@opencode%2Fcli/latest"))["version"]
+    return v, {}
+
+
+def latest_t3code():
+    v = json.loads(get("https://api.github.com/repos/pingdotgg/t3code/releases/latest"))["tag_name"].lstrip("v")
+    sums = get("https://github.com/pingdotgg/t3code/releases/download/v%s/SHA256SUMS" % v)
+    m = re.search(r"^([0-9a-f]{64})\s+\*?t3-%s-linux-x64\.tar\.gz$" % re.escape(v), sums, re.M)
+    if not m:
+        raise ValueError("no linux-x64 checksum for " + v)
+    return v, {"sha256": m.group(1)}
+
+
+def latest_agy():
+    m = json.loads(get("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json"))
+    if not (m["url"].startswith("https://storage.googleapis.com/antigravity-public/") and re.fullmatch(r"[0-9a-f]{128}", m["sha512"])):
+        raise ValueError("unexpected manifest contents")
+    return m["version"], {"url": m["url"], "sha512": m["sha512"]}
+
+
+# (name, file, regex that ends right before the version, lookup)
+PINS = [
+    ("opencode", "modules/apps/godmode.nix", r'opencodeVersion = lib\.mkOption \{[^}]*?default = "', latest_opencode),
+    ("t3code", "modules/apps/t3code.nix", r'pname = "t3code-server";\s*version = "', latest_t3code),
+    ("antigravity-cli", "modules/apps/t3code.nix", r'pname = "antigravity-cli-bin";\s*version = "', latest_agy),
+]
+
+
+def update_pins(root, apply, changes, flagged, errors):
+    for name, rel, before, lookup in PINS:
+        path = os.path.join(root, rel)
+        try:
+            src = open(path).read()
+            m = re.search("(" + before + r')([0-9][0-9.]*)"', src)
+            if not m:
+                raise ValueError("pin not found in " + rel)
+            cur = m.group(2)
+            new, fields = lookup()
+            best, flag = pick(cur, [new], "")
+            if flag:
+                flagged.append("%s: newer track available %s, not applied (owner decides)" % (name, flag))
+            if not best:
+                continue
+            head, tail = src[:m.start(2)] + best, src[m.end(2):]
+            for key, val in fields.items():          # url/hash follow the version in the same block
+                tail, n = re.subn(r'(\b%s = ")[^"]*"' % key, lambda k: k.group(1) + val + '"', tail, count=1)
+                if n != 1:
+                    raise ValueError("no %s next to the version" % key)
+            if apply:
+                open(path, "w").write(head + tail)
+            changes.append({"file": rel, "image": name, "from": cur, "to": best, "digest_from": "pin", "digest_to": "pin"})
+        except Exception as e:                       # one broken source never stops the others
+            errors.append("%s: %s" % (name, type(e).__name__ + " " + str(e)[:80]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
@@ -219,6 +280,7 @@ def main():
                 changed = True
         if changed and a.apply:
             open(path, "w").write("\n".join(lines))   # lines keep the original newlines (split on "\n")
+    update_pins(root, a.apply, changes, flagged, errors)
     flagged = sorted(set(flagged))
     out = {"changes": changes, "flagged": flagged, "held": sorted(set(held)), "errors": errors}
     for c in changes:
