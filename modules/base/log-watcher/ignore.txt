@@ -148,11 +148,11 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # comes without a unit, so it needs a rule. At the dev.slice MemoryMax the kernel kills the biggest process of
 # the sandbox (commit afda8c0, docs/devenv.md); no homelab service runs qemu, so only that binary is matched.
 ^kernel: Memory cgroup out of memory: Killed process \d+ \(\.qemu-system-
-# Java (jadx/Ghidra REA runs in godmode-opencode.service, D-20261227-1): only when owned by uid 1100 (user dev).
-^kernel: Memory cgroup out of memory: Killed process \d+ \(java\) .*UID:1100
-# The OpenCode server itself (godmode-opencode.service, D-20261227-2) when the dev.slice limit picks it as the
-# biggest task; Restart=always brings it back within seconds. Only uid 1100; a restart loop is still reported.
-^kernel: Memory cgroup out of memory: Killed process \d+ \(opencode\) .*UID:1100
+# Any process owned by uid 1100 (user dev, used only by the sandbox, modules/base/devenv.nix): java/jadx
+# (D-20261227-1), the opencode server (D-20261227-2), REA's node MCP workers named MainThread (D-20261227-3) and
+# whatever runs there next. Other uids still reach the watcher; a restart loop of godmode-opencode.service is
+# still reported, and steady growth is covered by homelab-leakwatch.
+^kernel: Memory cgroup out of memory: Killed process \d+ \([^)]*\) .*UID:1100\b
 
 # Navidrome client behaviour (D-20261215-7): a player closes the connection mid-stream (skip, seek, app
 # closed) so the transcoder's write fails; a scan is requested while one runs; a client abandons a page

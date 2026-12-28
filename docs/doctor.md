@@ -22,6 +22,21 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261227-3 Dev sandbox node workers (MainThread) OOM-killed at the dev.slice limit, filed by the log watcher
+- Status: fixed
+- First seen: 2026-12-27
+- Symptom: log-watcher issue on unit `kernel`: "Memory cgroup out of memory: Killed process N (MainThread) ...
+  UID:1100", three times within a minute (about 5.4 GB anon RSS each).
+- Root cause: agent work in `godmode-opencode.service` (dev.slice) started node processes (thread name
+  `MainThread`, e.g. REA's MCP node runtime) that grew to the slice MemoryMax (7 GiB); the memcg OOM killer
+  (oom_memcg=/dev.slice) killed them. The OpenCode server stayed up (NRestarts=0); no homelab service was affected.
+  Third per-binary rule in a day (java, opencode, now MainThread).
+- Fix: the per-binary java and opencode rules in `modules/base/log-watcher/ignore.txt` are replaced by one rule for
+  memcg OOM kills of any process owned by uid 1100 (user dev, used only by the sandbox).
+- Prevention: other uids still reach the watcher; a restart loop of `godmode-opencode.service` is still reported,
+  and steady growth is covered by `homelab-leakwatch`.
+- Related: complaint 20261227-234119-1b90, D-20261227-1, D-20261227-2, docs/devenv.md
+
 ## D-20261227-2 Dev sandbox OpenCode server OOM-killed at the dev.slice limit, filed by the log watcher
 - Status: fixed
 - First seen: 2026-12-27
