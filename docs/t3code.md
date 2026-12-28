@@ -28,3 +28,8 @@ Agents share the `dev.slice` memory cap with OpenCode (`docs/devenv.md`). They c
 The nightly updater (`docs/updates.md`) bumps the T3 Code, `agy` and OpenCode pins with their hashes; a new major
 (or a new minor while 0.x) is only listed in `update/flagged.txt`. A deploy that changes `t3code` restarts it, which
 ends running agent turns; automatic updates deploy inside the maintenance window.
+
+## Troubleshooting a browser that cannot connect
+- "Transport error" or "server not found" for the `.ts.net` name while Tailscale is connected: Chrome's **Use secure DNS**
+  (Settings, Privacy and security, Security) bypasses Tailscale's name lookup. Turn it off (seen on ChromeOS, 2026-12-28).
+- Use the `.ts.net` name, never the Tailscale IP: the certificate only covers the name.
