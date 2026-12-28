@@ -18,7 +18,7 @@ browser. Module: `modules/apps/t3code.nix`, options under `homelab.t3code`.
 ## Providers (sign-ins are the owner's)
 - OpenCode: uses the dev user's existing sign-in.
 - Claude Code: Settings, Providers, Claude, sign in (or `devrun claude auth login`).
-- Antigravity: Settings, Providers, Antigravity, install the runtime, then sign in with Google. Agent swarms use quota fast.
+- Antigravity: the CLI (`agy`, pinned like T3 Code) is already on the service PATH; Settings, Providers, Antigravity, sign in with Google. Agent swarms use quota fast.
 
 ## Limits
 Agents share the `dev.slice` memory cap with OpenCode (`docs/devenv.md`). They cannot use `sudo`

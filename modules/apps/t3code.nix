@@ -30,8 +30,22 @@ let
     '';
   });
 
+  # Antigravity CLI: T3 Code uses an `agy` on PATH, so only the Google sign-in is left for the owner.
+  agy = pkgs.stdenvNoCC.mkDerivation {
+    pname = "antigravity-cli-bin";
+    version = "1.6.4";
+    src = pkgs.fetchurl {
+      url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz";
+      sha512 = "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272";
+    };
+    sourceRoot = ".";
+    dontFixup = true;
+    installPhase = "install -Dm755 antigravity $out/bin/agy";
+  };
+
   path = lib.concatStringsSep ":" [
     "${home}/.local/bin" # opencode (godmode.nix)
+    "${agy}/bin"
     (lib.makeBinPath (with pkgs; [ nodejs_24 git gh bubblewrap coreutils findutils gnugrep gnused gawk diffutils bash curl ]))
     "/run/wrappers/bin"
     "/run/current-system/sw/bin" # claude
