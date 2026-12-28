@@ -41,13 +41,13 @@ LAN_TCP_EXPECTED="22 80 443"                           # modules/base/networking
 FW_ONLY_TCP="4533 8191 9100 9134"                      # listen on 0.0.0.0 but firewall-closed on the LAN
 GAMING_TCP="47984 47989 48010"                         # Wolf/Moonlight, open on en* only (modules/apps/gaming.nix)
 # Loopback-only app ports (must NOT listen on a wildcard address)
-LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452 8082"
+LOOPBACK_PORTS="2283 8222 9000 9443 9300 9301 5274 7476 8686 8090 8091 5264 8264 7264 3000 3900 5432 2019 18443 18444 18445 18446 18447 18450 18451 18452 8082 3773"
 # Hostnames: rateLimitedHosts default (modules/apps/security.nix); also read live from Caddy.
 STATIC_HOSTS="immich vaultwarden authentik navidrome lidarr octo qui dash notesnook-api notesnook-auth notesnook-events notesnook-mono notesnook-files files claude-proxy"
 AUTH_HOSTS="lidarr navidrome qui octo dash claude-proxy"                 # protectedSite users (forward auth)
 # Containers (podman-<name>.service); optional custom ones in custom-containers.nix are off.
 CONTAINERS="vaultwarden authentik-server authentik-worker notesnook-db notesnook-garage notesnook-identity notesnook-sync notesnook-sse notesnook-monograph cellarr cellarr-sidecar lidarr-downloader lucida-solver octo octo-sonic octo-yt-dlp-shim bgutil-provider qui"
-NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd prowlarr caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter"
+NATIVE_UNITS="homelab-dashboard postgresql redis-immich immich-server immich-machine-learning navidrome sftpgo flaresolverr qbittorrent slskd prowlarr caddy crowdsec crowdsec-firewall-bouncer airvpn tailscaled smartd prometheus-node-exporter prometheus-zfs-exporter t3code"
 
 DO_KILLSWITCH=0; ONLY=""; REPORT=""; COLOR=1; SCHEDULED=0; RESULTS=""
 ORIG_ARGS=("$@")  # the parse loop below shifts "$@" away; keep a copy for the nix-shell re-exec

@@ -19,6 +19,7 @@ in
     ./dashboard.nix
     ./gaming.nix
     ./godmode.nix
+    ./t3code.nix
     ./rauthy-trial.nix
     ./rauthy.nix
     ./container-stop.nix
