@@ -22,6 +22,26 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261225-3 cellarr RssSync/MissingItemSearch time out on slow sidecar release searches
+- Status: open
+- First seen: 2026-12-25 (11 timeouts 12-25..12-28; latest RssSync 2026-12-28 06:44 UTC)
+- Symptom: podman-cellarr.service logs "RssSync ... job execution timed out; reaping and retrying ...
+  timeout_secs=1800" (also MissingItemSearch). Before each one, the plugin indexers (AppleMusicarr, Slskd, Lucida,
+  Tubifarry) log "lidarr sidecar: error sending request for url (http://127.0.0.1:8687/api/v1/release?albumId=N)"
+  exactly 2 minutes apart.
+- Root cause: every sidecar-backed plugin indexer asks the sidecar (podman-cellarr-sidecar, Lidarr plugin host in
+  cellarr's network namespace) for `/api/v1/release` of the same album. The sidecar runs a full interactive search
+  (artist refresh + all its own indexers, e.g. "Processing 68 releases") per call, which takes longer than cellarr's
+  client timeout of about 120 s. So each album costs about 4 x 120 s and a 30-minute job covers only about 4 albums
+  of a backlog of about 63k missing items. The sidecar itself is healthy (`/ping` answers in ms from the namespace).
+  It is worst right after a restart (the sidecar re-refreshes artists).
+- Fix: none yet. cellarr exposes no setting for the sidecar request timeout, the job timeout or a per-album
+  sidecar result cache (only `plugins.dotnet_sidecar_url`). Options for the owner: route fewer indexers through
+  the sidecar (cellarr indexer settings), or an upstream cellarr change to share one sidecar search across the
+  plugin indexers / raise the timeout.
+- Prevention: the log watcher reports each timeout.
+- Related: complaints 20261225-041223-a39f, 20261225-044425-a6af, 20261228-014654-d6d5; D-20261226-3.
+
 ## D-20261227-3 Dev sandbox node workers (MainThread) OOM-killed at the dev.slice limit, filed by the log watcher
 - Status: fixed
 - First seen: 2026-12-27
