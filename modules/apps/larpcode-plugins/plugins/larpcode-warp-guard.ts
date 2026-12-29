@@ -6,7 +6,7 @@ import path from "node:path"
 import os from "node:os"
 import { guardTick, initialState, type Endpoint, type GuardDeps, type GuardState } from "../plugin-lib/warp-guard-core"
 
-const TICK_MS = 15_000
+const TICK_MS = 5_000
 const KEY = Symbol.for("larpcode.warp-guard.timer")
 
 function configDir(): string {

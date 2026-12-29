@@ -1,13 +1,13 @@
-// Pure decision logic for larpcode-kilo-fallback. No host imports, so it is unit-testable.
+// Pure decision logic for larpcode-kilo-fallback (now a multi-step fallback chain).
+// Chain: opencode shared free pool -> Kilo Free (larpcode/free) -> NVIDIA NIM (moonshotai/kimi-k3.1-pro).
 // Classification mirrors LarpCode's own: packages/core/src/session/to-session-error.ts
-// (type "provider.shared-pool-limit" for a QuotaExceeded body with FreeUsageLimitError;
-// sharedPoolKind() reports "kilo-free" for api.kilo.ai, whose message names "(Kilo Free)").
 
 export const KILO_PROVIDER = "larpcode"
-// Model.Ref id is the catalog id "free"; "kilo-auto/free" is its wire modelID (provider/larpcode.ts).
 export const KILO_MODEL = "free"
-// The shared free pool refusal arrives as "provider.free-limit" on the wire (observed 2026-12-29: status 429,
-// body FreeUsageLimitError) and as "provider.shared-pool-limit" in newer builds. Both name the pool.
+
+export const NIM_PROVIDER = "nvidia"
+export const NIM_MODEL = "moonshotai/kimi-k3.1-pro"
+
 export const POOL_REFUSAL_TYPES = ["provider.shared-pool-limit", "provider.free-limit"] as const
 export const FALLBACK_RETRY_DELAY_MS = 500
 
@@ -18,10 +18,14 @@ export interface RetryLike {
   decision: { retry: boolean; delay?: number }
 }
 
-export type Verdict = "fallback" | "not-pool-refusal" | "already-kilo" | "already-fell-back"
+export type Verdict = "fallback" | "not-pool-refusal" | "already-last" | "already-fell-back"
 
-/** Sessions that already fell back for the current refusal chain. Cleared when a Kilo turn is seen. */
 export type FallbackState = Map<string, number>
+
+export const CHAIN: ReadonlyArray<{ providerID: string; id: string }> = [
+  { providerID: KILO_PROVIDER, id: KILO_MODEL },
+  { providerID: NIM_PROVIDER, id: NIM_MODEL },
+]
 
 export function isKiloFree(event: Pick<RetryLike, "model" | "error">): boolean {
   return (
@@ -30,14 +34,26 @@ export function isKiloFree(event: Pick<RetryLike, "model" | "error">): boolean {
   )
 }
 
+export function isNvidia(event: Pick<RetryLike, "model">): boolean {
+  return event.model.providerID === NIM_PROVIDER
+}
+
+/** Returns the index into CHAIN of the next target, or -1 if already at last. */
+export function nextIndex(event: RetryLike): number {
+  if (isNvidia(event)) return -1
+  if (isKiloFree(event)) return 1
+  return 0
+}
+
 export function classify(event: RetryLike, state: FallbackState): Verdict {
   if (!POOL_REFUSAL_TYPES.includes(event.error.type as (typeof POOL_REFUSAL_TYPES)[number])) return "not-pool-refusal"
-  if (isKiloFree(event)) return "already-kilo"
-  if (state.has(String(event.sessionID))) return "already-fell-back"
+  const idx = nextIndex(event)
+  if (idx === -1) return "already-last"
+  const current = state.get(String(event.sessionID)) ?? -1
+  if (current >= idx) return "already-fell-back"
   return "fallback"
 }
 
-/** Applies the decision. `switchModel` runs only for a true free-pool refusal. */
 export async function handleRetry(
   event: RetryLike,
   state: FallbackState,
@@ -47,15 +63,20 @@ export async function handleRetry(
 ): Promise<Verdict> {
   const id = String(event.sessionID)
   const verdict = classify(event, state)
-  if (verdict === "already-kilo") state.delete(id)
+  if (verdict === "already-last") {
+    // reset chain state
+    state.delete(id)
+    return verdict
+  }
   if (verdict !== "fallback") return verdict
-  await switchModel({ providerID: KILO_PROVIDER, id: KILO_MODEL })
-  state.set(id, now())
-  // Overrides any decision the built-in auto-rotate retry hook set earlier: fallback wins.
+  const idx = nextIndex(event)
+  const target = CHAIN[idx]
+  await switchModel({ providerID: target.providerID, id: target.id })
+  state.set(id, idx)
   event.decision = { retry: true, delay: FALLBACK_RETRY_DELAY_MS }
   log(
     `[larpcode-kilo-fallback] session=${id} ${event.model.providerID}/${event.model.id} free pool refused; ` +
-      `switched to ${KILO_PROVIDER}/${KILO_MODEL} (kilo-auto/free) and retrying`,
+      `switched to ${target.providerID}/${target.id} and retrying`,
   )
   return verdict
 }
