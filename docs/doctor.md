@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-7 WARP not-ready windows lasted minutes; fallback chain had no last resort
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: sessions failed with "WARP is not ready: watchdog" while the tunnel restarted, and when both the opencode shared pool and Kilo Free refused there was nothing left to use.
+- Root cause: the WARP guard only recovered a tunnel already in `phase=failed`, so the `starting` window was never recovered, and its 20 s base backoff stretched outages. The fallback stopped at Kilo Free.
+- Fix: the guard also recovers a stalled `starting` phase with a 5 s base backoff and a 5 s tick (`modules/apps/larpcode-plugins/plugin-lib/warp-guard-core.ts`, `plugins/larpcode-warp-guard.ts`); the fallback chains opencode free pool to Kilo Free to NVIDIA NIM `moonshotai/kimi-k3.1-pro` (`plugin-lib/kilo-fallback-core.ts`), with tests.
+- Prevention: the guard tick runs every 5 s and covers both `starting` and `failed`; the chain state tracks how far a session has fallen so refusals roll over in order without looping.
+- Related: D-20261229-4, D-20261229-6, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-6 Kilo Free fallback never fired on a free-pool refusal; rotation stalled with autoReset off
 - Status: fixed
 - First seen: 2026-12-29

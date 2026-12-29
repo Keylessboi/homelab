@@ -20,8 +20,8 @@ export type GuardDeps = {
 }
 
 export const RECOVERABLE_STEPS = new Set(["watchdog", "route", "trace", "startup"])
-export const BASE_BACKOFF_MS = 20_000
-export const MAX_BACKOFF_MS = 5 * 60_000
+export const BASE_BACKOFF_MS = 5_000
+export const MAX_BACKOFF_MS = 60_000
 export const MAX_ATTEMPTS = 8 // consecutive failed recoveries before the guard stands down until WARP is ready again
 
 export type GuardState = { attempts: number; nextAt: number; gaveUp: boolean }
@@ -49,8 +49,10 @@ async function readState(endpoint: Endpoint, deps: GuardDeps): Promise<EgressSta
 }
 
 export function shouldRecover(state: EgressState | undefined): boolean {
+  if (state?.mode !== "warp") return false
+  // Treat a stalled startup as recoverable too, so WARP not-ready windows are short.
+  if (state.phase === "starting") return true
   return (
-    state?.mode === "warp" &&
     state.phase === "failed" &&
     state.retryable === true &&
     state.step !== undefined &&
