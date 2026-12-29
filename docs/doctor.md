@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-8 Kilo fallback plugin failed to load (yield inside a plain callback)
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: the fallback plugin logged "failed to load plugin" (AggregateError: "yield" is reserved in strict mode), so no refusal was ever handled.
+- Root cause: a `yield*` sat inside a plain async callback in the hook.
+- Fix: the hook body keeps every `yield*` inside `Effect.gen` and returns errors as data; `Effect.catchAllCause` (absent in this Effect version) is no longer used.
+- Prevention: the plugin is built with bun before it is copied in; the live log is the check.
+- Related: modules/apps/larpcode-plugins/plugins/larpcode-kilo-fallback.ts
+
 ## D-20261229-7 WARP not-ready windows lasted minutes; fallback chain had no last resort
 - Status: fixed
 - First seen: 2026-12-29
