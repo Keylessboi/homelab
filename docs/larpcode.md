@@ -31,6 +31,12 @@ is only a tracked symlink to it, so the text stays off GitHub and CI leaves `AGE
 missing, the unit logs that and keeps the current `AGENTS.md`.
 LarpCode downloads its tunnel helper and prompt profiles itself, outside the Nix pin.
 
+Two user plugins are installed by `larpcode-setup` from `modules/apps/larpcode-plugins/` into
+`~/.config/opencode/plugins` (with their helpers in `plugin-lib`), copied on every start:
+`larpcode-warp-guard` re-runs WARP setup after the watchdog tears the tunnel down (backoff, never changes the
+mode), and `larpcode-kilo-fallback` moves a session to Kilo Free (`larpcode/free`) when the free pool refuses for
+its limit. Both are fixes for D-20261229-4.
+
 ## Updates and logs
 The nightly updater bumps the version and hash from the release manifest (`docs/updates.md`).
 Logs: `journalctl -u larpcode-setup -u larpcode-local-config -u larpcode`.
