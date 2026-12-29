@@ -9,6 +9,33 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-YYYYMMDD-N <short title>
+- Status: open | fixed | mitigated | wontfix
+- First seen: YYYY-MM-DD
+- Symptom: what was observed
+- Root cause: why
+- Fix: what was changed (commit short hash)
+- Prevention: check, alert or guard that now catches it
+- Related: complaint ids, docs
+```
+
+N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
+(Status, Fix, Prevention) and use its id in the trailer.
+
+## D-20261229-5 GitOps refused to deploy a merged pull request (doctor-trailer CI failure)
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: `homelab-gitops.service` failed with `CI failed for <merge sha>; not deploying it` and
+  `doctor-trailer: failure` right after PR #3 was merged with GitHub's merge button.
+- Root cause: the `doctor-trailer` job in `.github/workflows/check.yml` checks every commit in the push range,
+  including the merge commit. GitHub's API lists the merged files on a merge commit, so it "touches modules/",
+  but the generated merge message has no `Doctor:` trailer. The PR's own commit had a valid trailer.
+- Fix: the job skips commits with more than one parent; the merged commits are in the same compare range and are
+  still checked one by one. The docs-only follow-up commit on master had already unblocked the deploy.
+  Also moved the entries D-20261229-2..4 (and the ones next to them) out of the format code block.
+- Prevention: merging a PR with the merge button no longer blocks GitOps; squash merges (one parent) are still checked.
+- Related: complaint 20261229-084848-66ad, `.github/workflows/check.yml`, `modules/base/gitops.nix`
+
 ## D-20261229-4 LarpCode WARP stalled for minutes; free-pool refusals had no fallback
 - Status: fixed (plugins in the repo; `larpcode-setup` installs them on deploy)
 - First seen: 2026-12-29
@@ -58,19 +85,6 @@ Entry format, newest first:
 - Fix: `modules/apps/larpcode.nix` pins the release and sets hostname and port; `rea.nix` registers REA with
   `codemode: true` (first request: 151k before, 37k after).
 - Prevention: if compaction repeats, check the first request's size in `opencode.db`; new MCP servers should use code mode.
-
-## D-YYYYMMDD-N <short title>
-- Status: open | fixed | mitigated | wontfix
-- First seen: YYYY-MM-DD
-- Symptom: what was observed
-- Root cause: why
-- Fix: what was changed (commit short hash)
-- Prevention: check, alert or guard that now catches it
-- Related: complaint ids, docs
-```
-
-N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
-(Status, Fix, Prevention) and use its id in the trailer.
 
 ## D-20261229-1 nightly update failed: prowlarr 3.2.1 from nixpkgs did not build
 - Status: fixed

@@ -73,6 +73,9 @@ jobs:
             c=$(api "commits/${sha}")
             msg=$(jq -r '.commit.message' <<<"$c")
             if grep -qE '^(Homelab-Update: true|Homelab-Update-Reverted:)' <<<"$msg"; then continue; fi
+            # A merge commit ("Merge pull request") brings no change of its own and GitHub writes its message
+            # without a trailer; the merged commits are in the same compare range and are checked one by one.
+            if [ "$(jq '.parents | length' <<<"$c")" -gt 1 ]; then continue; fi
             touches=$(jq -r '[.files[].filename | select(test("^(modules/|scripts/|hosts/|[.]github/)") or . == "flake.nix")] | length' <<<"$c")
             [ "$touches" -gt 0 ] || continue
             t=$(grep -E '^Doctor:[[:space:]]*' <<<"$msg" | tail -n1 | sed -E 's/^Doctor:[[:space:]]*//; s/[[:space:]]+$//' || true)
