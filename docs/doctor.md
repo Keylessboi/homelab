@@ -60,7 +60,7 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 
 ## D-20261225-3 cellarr RssSync/MissingItemSearch time out on slow sidecar release searches
 - Status: open
-- First seen: 2026-12-25 (13 timeouts 12-25..12-28; latest RssSync 2026-12-28 19:16 UTC)
+- First seen: 2026-12-25 (13 timeouts 12-25..12-28; latest MissingItemSearch 2026-12-29 10:30 UTC)
 - Symptom: podman-cellarr.service logs "RssSync ... job execution timed out; reaping and retrying ...
   timeout_secs=1800" (also MissingItemSearch). Before each one, the plugin indexers (AppleMusicarr, Slskd, Lucida,
   Tubifarry) log "lidarr sidecar: error sending request for url (http://127.0.0.1:8687/api/v1/release?albumId=N)"
@@ -75,8 +75,15 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
   sidecar result cache (only `plugins.dotnet_sidecar_url`). Options for the owner: route fewer indexers through
   the sidecar (cellarr indexer settings), or an upstream cellarr change to share one sidecar search across the
   plugin indexers / raise the timeout.
+- Update 2026-12-29: the job still times out (MissingItemSearch failed permanently 2026-12-29 10:30 UTC after
+  its retries). The sidecar now mostly answers instead of the client timing out: in 24 h, 662 "lidarr sidecar: the
+  sidecar has no album ... (its metadata profile may exclude this album type ...)" vs 49 "error sending request".
+  Each answer still takes about 2 min (the sidecar refreshes the whole artist first), so one album still costs
+  about 4 x 2 min and every one of those calls ends with no result. Possible levers, for the owner: widen the
+  sidecar's metadata profile (album types) so the refresh finds the albums cellarr asks for, or route fewer plugin
+  indexers through the sidecar. Not changed by the agent (it changes what the sidecar tracks).
 - Prevention: the log watcher reports each timeout.
-- Related: complaints 20261225-041223-a39f, 20261225-044425-a6af, 20261228-014654-d6d5, 20261228-021621-8aea, 20261228-142010-3d78; D-20261226-3.
+- Related: complaints 20261225-041223-a39f, 20261225-044425-a6af, 20261228-014654-d6d5, 20261228-021621-8aea, 20261228-142010-3d78, 20261228-173058-f014, 20261229-053241-72f9; D-20261226-3.
 
 ## D-20261227-3 Dev sandbox node workers (MainThread) OOM-killed at the dev.slice limit, filed by the log watcher
 - Status: fixed
