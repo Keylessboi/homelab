@@ -213,8 +213,8 @@ profiling options only inside the maintenance window and never while gaming. `su
 All non-homelab development (app builds, cross-compiles, agent sessions) runs via `devrun` under
 `/srv/dev` (user `dev`, `dev.slice` limits, disposable dataset `rpool/dev`), never in
 `/etc/nixos/homelab` or `/root`. Details: `docs/devenv.md`.
-The God Mode harness and its OpenCode server run there as services, reached through OpenCode's
-own remote access (owner-approved): `docs/godmode.md`.
+LarpCode (an OpenCode fork, `opencode` on the dev PATH) and its background server run there, reached through
+its remote access (owner-approved) and from T3 Code: `docs/larpcode.md`.
 
 ## Reverse engineering (REA)
 REA (`rea` command, MCP server `rea` and the `reverse-engineer-anything` skill) is installed for every agent on

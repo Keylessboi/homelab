@@ -146,9 +146,12 @@ def get(url):
     return http(url, {"User-Agent": "homelab-updates"}).read().decode()
 
 
-def latest_opencode():
-    v = json.loads(get("https://registry.npmjs.org/@opencode%2Fcli/latest"))["version"]
-    return v, {}
+def latest_larpcode():
+    m = json.loads(get("https://github.com/Tazmyan/LarpCode/releases/latest/download/cli.json"))
+    sha = m["assets"]["linux-x64"]["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise ValueError("unexpected manifest contents")
+    return m["version"], {"sha256": sha}
 
 
 def latest_t3code():
@@ -169,7 +172,7 @@ def latest_agy():
 
 # (name, file, regex that ends right before the version, lookup)
 PINS = [
-    ("opencode", "modules/apps/godmode.nix", r'opencodeVersion = lib\.mkOption \{[^}]*?default = "', latest_opencode),
+    ("larpcode", "modules/apps/larpcode.nix", r'pname = "larpcode-cli";\s*version = "', latest_larpcode),
     ("t3code", "modules/apps/t3code.nix", r'pname = "t3code-server";\s*version = "', latest_t3code),
     ("antigravity-cli", "modules/apps/t3code.nix", r'pname = "antigravity-cli-bin";\s*version = "', latest_agy),
 ]

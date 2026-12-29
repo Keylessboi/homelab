@@ -44,7 +44,7 @@ let
   };
 
   path = lib.concatStringsSep ":" [
-    "${home}/.local/bin" # opencode (godmode.nix)
+    "${home}/.local/bin" # opencode -> LarpCode (larpcode.nix)
     "${agy}/bin"
     (lib.makeBinPath (with pkgs; [ nodejs_24 git gh bubblewrap coreutils findutils gnugrep gnused gawk diffutils bash curl ]))
     "/run/wrappers/bin"

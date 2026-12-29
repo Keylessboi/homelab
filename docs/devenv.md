@@ -27,7 +27,7 @@ if under `/srv/dev`, else `/srv/dev`. Processes run with OOMScoreAdjust=900, Nic
 class, so the kernel OOM killer picks them first.
 
 ## Limits
-`dev.slice`: MemoryMax 7G (no MemoryHigh: throttling stalled the OpenCode server; at the cap the kernel kills the biggest process instead, and `godmode-opencode` has `OOMPolicy=continue`), no swap, CPUWeight 20, IOWeight 20, TasksMax 4096;
+`dev.slice`: MemoryMax 7G (no MemoryHigh: throttling stalled the agent server; at the cap the kernel kills the biggest process instead, and `larpcode` has `OOMPolicy=continue`), no swap, CPUWeight 20, IOWeight 20, TasksMax 4096;
 dataset quota 200G. Change with `homelab.devenv.{memoryHigh,memoryMax,cpuWeight,ioWeight,quota}`
 and rebuild (the quota is re-applied at each start of the dataset unit).
 
@@ -41,9 +41,9 @@ and rebuild (the quota is re-applied at each start of the dataset unit).
 - Check usage: `devrun --status`, `systemd-cgtop`, `zfs list -o name,used,quota rpool/dev`.
 
 ## Services in the dev environment
-- God Mode, a coding-agent harness, and its OpenCode server (tailnet only): `docs/godmode.md`.
+- LarpCode (an OpenCode fork) and its background server: `docs/larpcode.md`.
 - REA (reverse-engineering MCP server and skill) for all agents: `docs/rea.md`.
 
 ## Root access
 
-The `dev` user (OpenCode, God Mode) has passwordless sudo (`homelab.devenv.passwordlessSudo`, default on, owner decision 2026-12-11), so OpenCode can do server-wide work, not only dev-container work. Its own processes stay in `dev.slice`; commands it runs with sudo are not sandboxed.
+The `dev` user (LarpCode) has passwordless sudo (`homelab.devenv.passwordlessSudo`, default on, owner decision 2026-12-11), so LarpCode can do server-wide work, not only dev-container work. Its own processes stay in `dev.slice`; commands it runs with sudo are not sandboxed.

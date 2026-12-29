@@ -18,7 +18,7 @@ in
     ./security.nix
     ./dashboard.nix
     ./gaming.nix
-    ./godmode.nix
+    ./larpcode.nix
     ./t3code.nix
     ./rauthy-trial.nix
     ./rauthy.nix

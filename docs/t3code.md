@@ -16,16 +16,16 @@ browser. Module: `modules/apps/t3code.nix`, options under `homelab.t3code`.
 3. Sessions: `homelab-t3 auth session list`, `homelab-t3 auth session revoke <id>`.
 
 ## Providers (sign-ins are the owner's)
-- OpenCode: uses the dev user's existing sign-in.
+- OpenCode: runs LarpCode (`opencode` on the service PATH links to it, `docs/larpcode.md`) with the dev user's existing sign-in.
 - Claude Code: Settings, Providers, Claude, sign in (or `devrun claude auth login`).
 - Antigravity: the CLI (`agy`, pinned like T3 Code) is already on the service PATH; Settings, Providers, Antigravity, sign in with Google. Agent swarms use quota fast.
 
 ## Limits
-Agents share the `dev.slice` memory cap with OpenCode (`docs/devenv.md`). They cannot use `sudo`
+Agents share the `dev.slice` memory cap with LarpCode (`docs/devenv.md`). They cannot use `sudo`
 (`NoNewPrivileges`); `homelab.t3code.allowSudo = true` changes that. Work under `/srv/dev/<project>`.
 
 ## Updating
-The nightly updater (`docs/updates.md`) bumps the T3 Code, `agy` and OpenCode pins with their hashes; a new major
+The nightly updater (`docs/updates.md`) bumps the T3 Code, `agy` and LarpCode pins with their hashes; a new major
 (or a new minor while 0.x) is only listed in `update/flagged.txt`. A deploy that changes `t3code` restarts it, which
 ends running agent turns; automatic updates deploy inside the maintenance window.
 

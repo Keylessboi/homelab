@@ -118,7 +118,7 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 ^immich-server\.service: .*ERROR \[Microservices:MediaService\] Retrying with \w+ acceleration disabled
 
 # sudo's audit record of a command that was allowed and run ("<user> : [TTY=.. ;] PWD=.. ; USER=.. ; COMMAND=..",
-# priority notice). It lands in the calling unit's journal (e.g. the God Mode agent in godmode-opencode.service)
+# priority notice). It lands in the calling unit's journal (e.g. the God Mode agent in larpcode.service)
 # and the command text itself can contain words like ERROR (a grep pattern), which matched ERR_PATTERNS. Only the
 # allowed form: a denial ("<user> : command not allowed ; ..." / "N incorrect password attempts ; ...") has a
 # reason before TTY/PWD and is still reported.
@@ -150,7 +150,7 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 ^kernel: Memory cgroup out of memory: Killed process \d+ \(\.qemu-system-
 # Any process owned by uid 1100 (user dev, used only by the sandbox, modules/base/devenv.nix): java/jadx
 # (D-20261227-1), the opencode server (D-20261227-2), REA's node MCP workers named MainThread (D-20261227-3) and
-# whatever runs there next. Other uids still reach the watcher; a restart loop of godmode-opencode.service is
+# whatever runs there next. Other uids still reach the watcher; a restart loop of larpcode.service is
 # still reported, and steady growth is covered by homelab-leakwatch.
 ^kernel: Memory cgroup out of memory: Killed process \d+ \([^)]*\) .*UID:1100\b
 

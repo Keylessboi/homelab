@@ -43,7 +43,7 @@ the owner's own image; `patch-only` = databases/object store/Python/Authentik; `
 Check what a run would do: `python3 scripts/update-images.py` (dry), or on a copy `--apply --root DIR`.
 
 ## Pinned releases
-OpenCode (`godmode.nix`), T3 Code and the Antigravity CLI (`t3code.nix`) are not container images and not in
+LarpCode (`larpcode.nix`), T3 Code and the Antigravity CLI (`t3code.nix`) are not container images and not in
 `flake.lock`. `PINS` in `scripts/update-images.py` updates their version and hash on the same track rules.
 
 ## Reboots (kernel/initrd changed)

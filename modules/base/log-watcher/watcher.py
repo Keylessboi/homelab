@@ -326,7 +326,7 @@ def scan(cursor, since, ignore, stats):
             continue
         if e.get("_SYSTEMD_SLICE") == "dev.slice" or e.get("_UID") == DEV_UID:
             # Dev sandbox (dev.slice, user dev = God Mode / devrun): experiments by the agent, not homelab services.
-            # Only the log lines are skipped; a persistent unit there that fails or loops (godmode-opencode.service)
+            # Only the log lines are skipped; a persistent unit there that fails or loops (larpcode.service)
             # is still reported by failed_units/restarts.
             stats["ignored"] += 1
             continue

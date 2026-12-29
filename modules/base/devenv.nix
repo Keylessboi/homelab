@@ -20,8 +20,8 @@ let
     - Keep large outputs (SDKs, caches, models) under /srv/dev, never in /home or /tmp.
   '';
 
-  # Backend-neutral rules for every agent working under /srv/dev (OpenCode/God Mode, Claude, others).
-  # OpenCode reads AGENTS.md files and the `instructions` list in its config (godmode.nix adds this file
+  # Backend-neutral rules for every agent working under /srv/dev (LarpCode, Claude, others).
+  # LarpCode reads AGENTS.md files and the `instructions` list in its config (larpcode.nix adds this file
   # there). The owner's homelab rules for the server itself: /etc/nixos/homelab/AGENTS.md.
   agentRules = pkgs.writeText "dev-AGENTS.md" ''
     # Homelab policy for agents in the dev environment (/srv/dev)
@@ -122,7 +122,7 @@ in
       default = "infinity";
       description = ''
         dev.slice MemoryHigh (throttling starts here). Off by default: throttling stalls every process in
-        the slice, including the OpenCode server, which then stops answering its clients (2026-12-11: an
+        the slice, including the LarpCode server, which then stops answering its clients (2026-12-11: an
         agent's 10 GiB VM hung it for an hour). With only MemoryMax, the kernel OOM-kills the biggest
         process in the slice instead and the rest keeps running.
       '';
@@ -150,13 +150,13 @@ in
     user = lib.mkOption {
       type = lib.types.str;
       default = "dev";
-      description = "Account that runs dev work and OpenCode (no password, no SSH keys).";
+      description = "Account that runs dev work and LarpCode (no password, no SSH keys).";
     };
     passwordlessSudo = lib.mkOption {
       type = lib.types.bool;
       default = true;
       description = ''
-        Owner decision 2026-12-11: OpenCode (running as this user) gets passwordless sudo for
+        Owner decision 2026-12-11: LarpCode (running as this user) gets passwordless sudo for
         server-wide work, not only inside /srv/dev. The slice limits still cap its own processes;
         root commands it runs through sudo are not sandboxed.
       '';
@@ -222,13 +222,13 @@ in
         chmod 3775 /srv/dev
         # Read-only, root-owned, replaced on every start (Claude-specific, see docs/devenv.md).
         install -m 0644 -o root -g root ${claudeRules} /srv/dev/CLAUDE.md
-        # Backend-neutral homelab policy for every agent here (OpenCode reads it via its instructions).
+        # Backend-neutral homelab policy for every agent here (LarpCode reads it via its instructions).
         install -m 0644 -o root -g root ${agentRules} /srv/dev/AGENTS.md
       '';
       path = [ pkgs.coreutils ];
     };
 
-    # gh: GitHub CLI; dev's login lives in /srv/dev/home/.config/gh (docs/godmode.md).
+    # gh: GitHub CLI; dev's login lives in /srv/dev/home/.config/gh (docs/larpcode.md).
     environment.systemPackages = [ devrun pkgs.gh ];
   };
 }

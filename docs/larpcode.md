@@ -1,0 +1,36 @@
+# LarpCode
+
+[LarpCode](https://github.com/Tazmyan/LarpCode) is a third-party fork of OpenCode. It replaces stock OpenCode and
+the God Mode (snifffle) harness in the dev environment (`docs/devenv.md`): user `dev`, `dev.slice` limits, files
+under `/srv/dev`. Module: `modules/apps/larpcode.nix`, options under `homelab.larpcode`.
+
+## What runs
+| Unit | What it does |
+| --- | --- |
+| `larpcode-setup` | Links the pinned release as `larpcode`, `opencode` and `opencode2` in `/srv/dev/home/.local/bin` and adds the homelab policy to the config's `instructions`. |
+| `larpcode` | The background server, `127.0.0.1:49374`. Keeps running during game streams at the lowest CPU/IO weight. |
+| `tailscaled-larpcode`, `larpcode-serve` | Only with `homelab.larpcode.tailnet = true` (off). |
+
+LarpCode keeps OpenCode's paths (`~/.config/opencode`, `~/.local/share/opencode`), so sign-ins and sessions carry over.
+T3 Code (`docs/t3code.md`) starts it through the `opencode` link.
+
+## One-time steps (the owner)
+- Model sign-in, if needed: `devrun /srv/dev/home/.local/bin/larpcode auth login`.
+- Remote access: `devrun /srv/dev/home/.local/bin/larpcode pair --remote`. This exposes the server to the internet
+  through the relay (owner-approved 2026-12-11 for OpenCode). Pair again after the switch from OpenCode.
+
+## Settings the owner changes in the app
+Network route (`direct`, WARP, Tor) and auto-jailbreak live in `~/.local/share/opencode/larpcode-*.json`; the module
+does not touch them. LarpCode downloads its tunnel helper and prompt profiles itself, outside the Nix pin.
+
+## Updates and logs
+The nightly updater bumps the version and hash from the release manifest (`docs/updates.md`).
+Logs: `journalctl -u larpcode-setup -u larpcode`.
+
+## Turning it off
+`homelab.larpcode.enable = false`; dev's files stay. The old harness clone `/srv/dev/godmode` is no longer used.
+
+## GitHub (`gh`)
+The dev user is logged in to GitHub with the owner's account (`gh auth login --web`, 2026-12-12; token in
+`/srv/dev/home/.config/gh/hosts.yml`, never in this repo). Agents here, and the remote-access relay path, can use it:
+revoke it at GitHub, Settings, Applications if in doubt. Re-login: `devrun gh auth login --web`.

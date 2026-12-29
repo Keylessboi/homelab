@@ -9,6 +9,17 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261228-9 LarpCode: hand-installed setup would be undone; one session compacted every turn
+- Status: open (compaction loop)
+- Symptom: LarpCode had been installed by hand over OpenCode; `godmode-setup` still wanted npm OpenCode. Its server
+  listened on a random port. One long session ran automatic compaction after every turn.
+- Root cause: the module did not know about LarpCode. The loop: after enabling `compaction.auto` mid-session, requests
+  stayed near 177k tokens (trigger 160k) even right after a summary; why they stayed that large is not yet known.
+- Fix: `modules/apps/larpcode.nix` pins the release and sets hostname and port. No fix yet for the loop; a new session
+  starts small (about 17k tokens before profiles).
+- Prevention: the pin and links are declarative. If the loop recurs in a new session, compare request size before and
+  after a compaction in `opencode.db`.
+
 ## D-YYYYMMDD-N <short title>
 - Status: open | fixed | mitigated | wontfix
 - First seen: YYYY-MM-DD
