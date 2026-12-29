@@ -6,7 +6,9 @@
 export const KILO_PROVIDER = "larpcode"
 // Model.Ref id is the catalog id "free"; "kilo-auto/free" is its wire modelID (provider/larpcode.ts).
 export const KILO_MODEL = "free"
-export const POOL_REFUSAL_TYPE = "provider.shared-pool-limit"
+// The shared free pool refusal arrives as "provider.free-limit" on the wire (observed 2026-12-29: status 429,
+// body FreeUsageLimitError) and as "provider.shared-pool-limit" in newer builds. Both name the pool.
+export const POOL_REFUSAL_TYPES = ["provider.shared-pool-limit", "provider.free-limit"] as const
 export const FALLBACK_RETRY_DELAY_MS = 500
 
 export interface RetryLike {
@@ -29,7 +31,7 @@ export function isKiloFree(event: Pick<RetryLike, "model" | "error">): boolean {
 }
 
 export function classify(event: RetryLike, state: FallbackState): Verdict {
-  if (event.error.type !== POOL_REFUSAL_TYPE) return "not-pool-refusal"
+  if (!POOL_REFUSAL_TYPES.includes(event.error.type as (typeof POOL_REFUSAL_TYPES)[number])) return "not-pool-refusal"
   if (isKiloFree(event)) return "already-kilo"
   if (state.has(String(event.sessionID))) return "already-fell-back"
   return "fallback"
