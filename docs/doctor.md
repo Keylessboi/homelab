@@ -16,16 +16,15 @@ Entry format, newest first:
 - Fix: `opencode` on the dev PATH is a wrapper that reports the base version and runs LarpCode otherwise.
 - Prevention: the base version is noted in `modules/apps/larpcode.nix`; check it on a major LarpCode update.
 
-## D-20261228-9 LarpCode: hand-installed setup would be undone; one session compacted every turn
-- Status: open (compaction loop)
+## D-20261228-9 LarpCode: hand-installed setup would be undone; sessions compacted every turn
+- Status: fixed
 - Symptom: LarpCode had been installed by hand over OpenCode; `godmode-setup` still wanted npm OpenCode. Its server
-  listened on a random port. One long session ran automatic compaction after every turn.
-- Root cause: the module did not know about LarpCode. The loop: after enabling `compaction.auto` mid-session, requests
-  stayed near 177k tokens (trigger 160k) even right after a summary; why they stayed that large is not yet known.
-- Fix: `modules/apps/larpcode.nix` pins the release and sets hostname and port. No fix yet for the loop; a new session
-  starts small (about 17k tokens before profiles).
-- Prevention: the pin and links are declarative. If the loop recurs in a new session, compare request size before and
-  after a compaction in `opencode.db`.
+  listened on a random port. Sessions, even brand-new ones, ran automatic compaction after every turn.
+- Root cause: the module did not know about LarpCode. The loop: REA's MCP tools were sent with every request (about
+  115k tokens), so a first request was already 150-170k with a 160k compaction trigger, which no summary can shrink.
+- Fix: `modules/apps/larpcode.nix` pins the release and sets hostname and port; `rea.nix` registers REA with
+  `codemode: true` (first request: 151k before, 37k after).
+- Prevention: if compaction repeats, check the first request's size in `opencode.db`; new MCP servers should use code mode.
 
 ## D-YYYYMMDD-N <short title>
 - Status: open | fixed | mitigated | wontfix

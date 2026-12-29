@@ -132,11 +132,12 @@ let
   '';
 
   # Runs as the target user: merges the REA entry into OpenCode's JSON config, keeping everything else.
+  # codemode: REA's full tool list is about 115k tokens per request if sent directly (D-20261228-9).
   opencodeMerge = pkgs.writeShellScript "rea-opencode-merge" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath [ pkgs.coreutils ]}
     f=$1
-    entry='{"type":"local","command":["${reaBin}","mcp"],"enabled":true}'
+    entry='{"type":"local","command":["${reaBin}","mcp"],"enabled":true,"codemode":true}'
     if [ -s "$f" ] && ${pkgs.jq}/bin/jq -e --argjson e "$entry" '.mcp.rea == $e' "$f" >/dev/null 2>&1; then
       exit 0
     fi
