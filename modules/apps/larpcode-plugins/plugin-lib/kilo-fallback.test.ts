@@ -42,10 +42,10 @@ test("WARP / egress / network errors do not trigger", async () => {
 })
 test("Kilo Free refusal does not loop", async () => {
   const byModel = ev("provider.shared-pool-limit", { model: { providerID: "larpcode", id: "free" } })
-  expect((await run(byModel)).calls).toEqual([{providerID:"nvidia",id:"moonshotai/kimi-k3.1-pro"}])
+  expect((await run(byModel)).calls).toEqual([{providerID:"nvidia",id:"minimaxai/minimax-m3.1-flash"}])
   expect(byModel.decision).toEqual({ retry: true, delay: 500 })
   const byMsg = ev("provider.shared-pool-limit", {}, "Free pool for x refused this request (Kilo Free). Not a local LarpCode cap.")
-  expect((await run(byMsg)).calls).toEqual([{providerID:"nvidia",id:"moonshotai/kimi-k3.1-pro"}])
+  expect((await run(byMsg)).calls).toEqual([{providerID:"nvidia",id:"minimaxai/minimax-m3.1-flash"}])
 })
 test("one fallback per session per refusal; new refusal after a Kilo turn is allowed", async () => {
   const state: FallbackState = new Map()

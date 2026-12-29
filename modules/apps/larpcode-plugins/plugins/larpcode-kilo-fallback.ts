@@ -1,6 +1,6 @@
 // When opencode.ai's shared free pool refuses a request (LarpCode error type
 // "provider.shared-pool-limit": not a local limit, WARP or network error), switch the
-// session to Kilo Free (larpcode/free) then NVIDIA NIM (nvidia/moonshotai/kimi-k3.1-pro), retrying. Ignores Kilo Free's own refusals.
+// session to Kilo Free (larpcode/free) then NVIDIA NIM (nvidia/minimaxai/minimax-m3.1-flash), retrying. Ignores Kilo Free's own refusals.
 // Built-in auto-rotate still rotates egress; its retry hook runs first and this one overrides its decision.
 // Logic lives in ../plugin-lib/kilo-fallback-core.ts.
 import { define } from "@opencode/plugin/effect/plugin"

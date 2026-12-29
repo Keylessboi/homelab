@@ -1,12 +1,12 @@
 // Pure decision logic for larpcode-kilo-fallback (now a multi-step fallback chain).
-// Chain: opencode shared free pool -> Kilo Free (larpcode/free) -> NVIDIA NIM (moonshotai/kimi-k3.1-pro).
+// Chain: opencode shared free pool -> Kilo Free (larpcode/free) -> NVIDIA NIM (minimaxai/minimax-m3.1-flash).
 // Classification mirrors LarpCode's own: packages/core/src/session/to-session-error.ts
 
 export const KILO_PROVIDER = "larpcode"
 export const KILO_MODEL = "free"
 
 export const NIM_PROVIDER = "nvidia"
-export const NIM_MODEL = "moonshotai/kimi-k3.1-pro"
+export const NIM_MODEL = "minimaxai/minimax-m3.1-flash"
 
 export const POOL_REFUSAL_TYPES = ["provider.shared-pool-limit", "provider.free-limit"] as const
 export const FALLBACK_RETRY_DELAY_MS = 500
