@@ -39,6 +39,18 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-1 nightly update failed: prowlarr 3.2.1 from nixpkgs did not build
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: `homelab-updates.service` failed at "building awesomemediaserver" (`etc` -> 1 dependency failed).
+- Root cause: the nixos-26.11 bump took prowlarr 3.1.0 -> 3.2.1; its `global.json` asks for .NET SDK 10.0.405,
+  nixpkgs has 10.0.404, so `dotnet restore` in `dotnetConfigureHook` stopped with "A compatible .NET SDK was not found".
+- Fix: `modules/apps/music/prowlarr.nix` sets `services.prowlarr.package` to prowlarr with `global.json` removed,
+  only from 3.2 on (the current 3.1.0 derivation is unchanged). Built 3.2.1 with the override locally.
+- Prevention: the updater fails closed (no push) and the log watcher files it; drop the override once nixpkgs
+  builds prowlarr unmodified.
+- Related: complaint 20261229-010331-ca65
+
 ## D-20261228-1 nightly updates skipped the pinned agent tools
 - Status: fixed
 - Symptom: OpenCode stayed at its pinned release until the owner updated it from T3 Code; the next setup run would have put the old one back.

@@ -39,6 +39,14 @@ in
 
     services.prowlarr = {
       enable = true;
+      # D-20261229-1: nixpkgs' prowlarr 3.2.x ships a global.json that pins a newer .NET SDK patch than nixpkgs has,
+      # so `dotnet restore` fails and the whole system build (and the nightly update) with it. Drop the pin so the
+      # SDK in nixpkgs is used. Only applied from 3.2 on; remove once nixpkgs builds prowlarr unmodified.
+      package = pkgs.prowlarr.overrideAttrs (old: lib.optionalAttrs (lib.versionAtLeast old.version "3.2") {
+        postPatch = (old.postPatch or "") + ''
+          rm -f global.json
+        '';
+      });
       settings = {
         server = { inherit (cfg) port; bindaddress = nsAddr; };
         auth = { method = "Forms"; required = "Enabled"; };
