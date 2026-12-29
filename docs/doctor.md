@@ -9,6 +9,15 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261229-4 LarpCode WARP stalled for minutes; free-pool refusals had no fallback
+- Status: fixed (plugins in the repo; `larpcode-setup` installs them on deploy)
+- First seen: 2026-12-29
+- Symptom: opencode requests failed with `WARP is not ready: watchdog: WARP health check failed: trace probe timed out`, and free-pool refusals ended the session with no fallback.
+- Root cause: the egress watchdog tore the tunnel down after 3 probe timeouts and nothing retried setup, so one stall lasted about 7 minutes (diag log: rotation 12:47, probe timeouts 12:59-13:00, recovery 13:07). Free-pool refusals had no route to Kilo Free.
+- Fix: dev's OpenCode plugins, installed by `larpcode-setup` from `modules/apps/larpcode-plugins/`. `larpcode-warp-guard` re-runs WARP setup with backoff and never changes mode (no switch to Direct or Tor). `larpcode-kilo-fallback` switches the session to `larpcode/free` on `provider.shared-pool-limit`, never on Kilo Free refusals, one fallback per refusal.
+- Prevention: the guard retries on its own. The fallback is covered by unit tests only so far; confirm it in a live run after deploy.
+- Related: `modules/apps/larpcode.nix`, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-3 SSH port-probe ignore rule did not match (wrong unit name)
 - Status: fixed
 - First seen: 2026-12-29
