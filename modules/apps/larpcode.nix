@@ -113,6 +113,13 @@ let
     else
       rm -f "$tmp"; echo "opencode.json is not valid JSON; homelab policy not added to instructions" >&2
     fi
+    # LarpCode guards (modules/apps/larpcode-plugins): WARP re-setup after a watchdog teardown, and the
+    # Kilo Free fallback on a free-pool refusal. Copied on every start; the pair stays side by side.
+    install -d "$HOME/.config/opencode/plugins" "$HOME/.config/opencode/plugin-lib"
+    install -m 0644 ${./larpcode-plugins/plugins/larpcode-warp-guard.ts} "$HOME/.config/opencode/plugins/larpcode-warp-guard.ts"
+    install -m 0644 ${./larpcode-plugins/plugins/larpcode-kilo-fallback.ts} "$HOME/.config/opencode/plugins/larpcode-kilo-fallback.ts"
+    install -m 0644 ${./larpcode-plugins/plugin-lib/warp-guard-core.ts} "$HOME/.config/opencode/plugin-lib/warp-guard-core.ts"
+    install -m 0644 ${./larpcode-plugins/plugin-lib/kilo-fallback-core.ts} "$HOME/.config/opencode/plugin-lib/kilo-fallback-core.ts"
     # The background server listens on loopback only.
     ${prefix}/bin/larpcode service set hostname 127.0.0.1
     ${prefix}/bin/larpcode service set port ${toString cfg.port}
