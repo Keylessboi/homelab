@@ -9,6 +9,19 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261229-3 SSH port-probe ignore rule did not match (wrong unit name)
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: log-watcher issue `sshd-session: error: kex_exchange_identification: read: Connection reset by peer [preauth]`
+  right after D-20261229-2 was deployed.
+- Root cause: the D-20261229-2 regex was anchored to `sshd.service:`, but since OpenSSH 10 the line is logged by the
+  `sshd-session` binary and the watcher names it `sshd-session:` (like the `mm_reap` rule). Same local probe of the
+  host's own addresses, no outside source.
+- Fix: the regex in `modules/base/log-watcher/ignore.txt` accepts both `sshd.service` and `sshd-session`; tested
+  against both variants and against other sshd errors (still reported).
+- Prevention: test ignore regexes against the exact `name: text` the watcher builds (`homelab-log-watcher --dry-run`).
+- Related: complaint 20261229-081106-c66d, D-20261229-2
+
 ## D-20261229-2 Log watcher files an issue for SSH port probes that reset the connection
 - Status: fixed
 - First seen: 2026-12-29

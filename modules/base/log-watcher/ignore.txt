@@ -187,8 +187,8 @@ while-frozen:immich-machine-learning ^immich-server\.service: .*Machine learning
 # version line (a port check, no login attempt). On this host the source is a local port probe that connects to
 # each of the host's own addresses (LAN, Tailscale, airvpn bridge) at irregular times; about 10 a day, none from
 # outside. Login failures and other preauth errors are still reported, and CrowdSec reads the sshd journal
-# independently of this list. D-20261229-2.
-^sshd\.service: error: kex_exchange_identification: (read: Connection reset by peer|Connection closed by remote host) \[preauth\]$
+# independently of this list. Since OpenSSH 10 the line comes from the sshd-session binary, so both names. D-20261229-2, D-20261229-3.
+^sshd(\.service|-session): error: kex_exchange_identification: (read: Connection reset by peer|Connection closed by remote host) \[preauth\]$
 
 # Vaultwarden (oidcwarden) web vault: a browser with devtools open requests CSS/JS source maps (*.map)
 # that the bundled web vault does not ship; oidcwarden logs each miss at ERROR. Harmless. Only .map misses
