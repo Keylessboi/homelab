@@ -2,6 +2,7 @@
 # dev.slice, /srv/dev). It replaces stock OpenCode and the God Mode (snifffle) harness. `opencode` on the
 # dev PATH is a link to it, which is how T3 Code finds it. Details and one-time steps: docs/larpcode.md.
 #   larpcode-setup     links the pinned binary into dev's ~/.local/bin (oneshot, re-run at each start)
+#   larpcode-local-config  installs the server-local content guidelines and disables Auto JB
 #   larpcode           `larpcode serve --service` on 127.0.0.1 (the background server clients use)
 #   tailscaled-larpcode, larpcode-serve   optional (cfg.tailnet, off): Tailscale Serve -> the server
 {
@@ -15,6 +16,11 @@ let
   dev = config.homelab.devenv.user;
   home = "/srv/dev/home";
   prefix = "${home}/.local";
+
+  # The content guidelines stay server-local; this tracked symlink only points at the file in dev's
+  # data directory, so no guideline text is committed or pushed. CI sees a dangling link and the
+  # unit leaves AGENTS.md alone there.
+  guidelinesFile = ../../hosts/awesomemediaserver/larpcode-guidelines.md;
 
   # Self-contained prebuilt executable: patching or stripping would corrupt it, nix-ld loads it.
   package = pkgs.stdenvNoCC.mkDerivation (final: {
@@ -112,6 +118,32 @@ let
     ${prefix}/bin/larpcode service set port ${toString cfg.port}
   '';
 
+  # Kept separate from larpcode-setup so changing it does not restart the running server. Auto JB
+  # replaces the workspace AGENTS.md with its bundled profile, so keep it off; the rest of the
+  # owner's Auto JB state is preserved.
+  localConfig = pkgs.writeShellScript "larpcode-local-config" ''
+    set -euo pipefail
+    src=${guidelinesFile}
+    if [ -f "$src" ]; then
+      install -D -m 0644 "$src" "$HOME/.config/opencode/AGENTS.md"
+    else
+      echo "larpcode-local-config: content guidelines source missing; leaving AGENTS.md alone" >&2
+    fi
+    abliterated="$HOME/.local/share/opencode/larpcode-abliterated.json"
+    mkdir -p "$(dirname "$abliterated")"
+    if [ -s "$abliterated" ] && ${pkgs.jq}/bin/jq -e . "$abliterated" >/dev/null 2>&1; then
+      tmp=$(mktemp "$abliterated.XXXXXX")
+      if ${pkgs.jq}/bin/jq '.enabled = false | .autoJbFreeModels = false' "$abliterated" > "$tmp"; then
+        mv "$tmp" "$abliterated"
+      else
+        rm -f "$tmp"
+        exit 1
+      fi
+    else
+      printf '%s\n' '{"enabled":false,"profile":"auto","autoJbFreeModels":false}' > "$abliterated"
+    fi
+  '';
+
   serve = pkgs.writeShellScript "larpcode-serve" ''
     set -euo pipefail
     state=$(${ts} status --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.BackendState // "NoState"' || echo NoState)
@@ -164,6 +196,21 @@ in
         WorkingDirectory = "/srv/dev";
         TimeoutStartSec = "15min";
         ExecStart = setup;
+      };
+    };
+
+    systemd.services.larpcode-local-config = {
+      description = "LarpCode: install local content guidelines and disable Auto JB";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "homelab-dev-dataset.service" ];
+      before = [ "larpcode.service" ];
+      requires = [ "homelab-dev-dataset.service" ];
+      inherit environment;
+      serviceConfig = sandboxed // {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        WorkingDirectory = "/srv/dev";
+        ExecStart = localConfig;
       };
     };
 

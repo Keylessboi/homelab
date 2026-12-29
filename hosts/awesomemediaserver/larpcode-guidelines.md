@@ -1,0 +1,1 @@
+/srv/dev/home/.local/share/opencode/larpcode-content-guidelines.md
