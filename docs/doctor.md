@@ -9,6 +9,17 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261229-2 Log watcher files an issue for SSH port probes that reset the connection
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: log-watcher issue `sshd.service: error: kex_exchange_identification: read: Connection reset by peer [preauth]`.
+- Root cause: a local port probe opens TCP 22 on each of the host's own addresses (LAN, Tailscale, airvpn bridge) and
+  closes it before the SSH banner: about 300 such connections a day, about 10 of which end with a TCP reset, which
+  sshd logs at level error. No login attempt and no outside source. Harmless.
+- Fix: narrow regex for the two pre-banner kex_exchange_identification variants in `modules/base/log-watcher/ignore.txt`.
+- Prevention: other sshd errors (auth failures, crashes, other preauth errors) are still reported; CrowdSec is unaffected.
+- Related: complaint 20261229-075752-6cc6
+
 ## D-20261228-10 T3 Code rejected LarpCode as "OpenCode 1.1.1 is known to be broken"
 - Status: fixed
 - Symptom: T3 Code's OpenCode provider refused the version and asked for 2.0.18 or newer.
