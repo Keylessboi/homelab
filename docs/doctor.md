@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-6 Kilo Free fallback never fired on a free-pool refusal; rotation stalled with autoReset off
+- Status: fixed
+- First seen: 2026-12-29
+- Symptom: a session on an opencode free model failed with the shared-pool refusal and did not move to Kilo Free; no IP rotation followed.
+- Root cause: the pool refusal reaches the session as `provider.free-limit` (status 429, body `FreeUsageLimitError`), not `provider.shared-pool-limit`, so the fallback plugin ignored it. Separately, the local `autoReset: false` setting left rotation waiting on a rotation round (`roundActive`), so a normal refusal never rotated.
+- Fix: the fallback plugin accepts both refusal types (`modules/apps/larpcode-plugins/plugin-lib/kilo-fallback-core.ts`), with a test. `autoReset` is restored to its default on the owner's machine (local setting, not in this repo).
+- Prevention: the fallback matches the wire type LarpCode actually emits; the session database holds the stored type to check against.
+- Related: `modules/apps/larpcode-plugins/`
+
 ## D-20261229-5 GitOps refused to deploy a merged pull request (doctor-trailer CI failure)
 - Status: fixed
 - First seen: 2026-12-29
