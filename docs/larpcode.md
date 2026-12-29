@@ -28,7 +28,8 @@ The nightly updater bumps the version and hash from the release manifest (`docs/
 Logs: `journalctl -u larpcode-setup -u larpcode`.
 
 ## Turning it off
-`homelab.larpcode.enable = false`; dev's files stay. The old harness clone `/srv/dev/godmode` is no longer used.
+`homelab.larpcode.enable = false`; dev's files stay. The removed harness, with its unpushed commits and uncommitted
+work, is archived in `/srv/dev/godmode-archive-2026-12-28.tar.gz`.
 
 ## GitHub (`gh`)
 The dev user is logged in to GitHub with the owner's account (`gh auth login --web`, 2026-12-12; token in
