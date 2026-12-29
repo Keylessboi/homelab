@@ -9,6 +9,13 @@ or `.github/` adds or updates an entry here in the same commit, and the commit c
 Entry format, newest first:
 
 ```
+## D-20261228-10 T3 Code rejected LarpCode as "OpenCode 1.1.1 is known to be broken"
+- Status: fixed
+- Symptom: T3 Code's OpenCode provider refused the version and asked for 2.0.18 or newer.
+- Root cause: T3 reads `opencode --version`; LarpCode prints its own release number, not the OpenCode 2.3.0 base.
+- Fix: `opencode` on the dev PATH is a wrapper that reports the base version and runs LarpCode otherwise.
+- Prevention: the base version is noted in `modules/apps/larpcode.nix`; check it on a major LarpCode update.
+
 ## D-20261228-9 LarpCode: hand-installed setup would be undone; one session compacted every turn
 - Status: open (compaction loop)
 - Symptom: LarpCode had been installed by hand over OpenCode; `godmode-setup` still wanted npm OpenCode. Its server

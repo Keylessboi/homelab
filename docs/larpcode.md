@@ -12,7 +12,9 @@ under `/srv/dev`. Module: `modules/apps/larpcode.nix`, options under `homelab.la
 | `tailscaled-larpcode`, `larpcode-serve` | Only with `homelab.larpcode.tailnet = true` (off). |
 
 LarpCode keeps OpenCode's paths (`~/.config/opencode`, `~/.local/share/opencode`), so sign-ins and sessions carry over.
-T3 Code (`docs/t3code.md`) starts it through the `opencode` link.
+T3 Code (`docs/t3code.md`) starts it as `opencode`, a small wrapper: T3 requires OpenCode 2.0.18 or newer and
+LarpCode numbers its own releases (1.1.1), so `opencode --version` answers with the upstream base (2.3.0).
+`larpcode --version` still shows the real release.
 
 ## One-time steps (the owner)
 - Model sign-in, if needed: `devrun /srv/dev/home/.local/bin/larpcode auth login`.

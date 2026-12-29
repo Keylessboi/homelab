@@ -31,6 +31,17 @@ let
   tsSocket = "/run/tailscale-larpcode/tailscaled.sock";
   ts = "${pkgs.tailscale}/bin/tailscale --socket=${tsSocket}";
 
+  # T3 Code takes `opencode --version` for the OpenCode release and refuses anything below 2.0.18, while
+  # LarpCode prints its own numbering. Answer with the upstream version it is built on (packages/cli in
+  # LarpCode's source; check it on a major LarpCode update), pass everything else through.
+  opencodeCompat = pkgs.writeShellScript "opencode" ''
+    if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
+      echo 2.3.0
+      exit 0
+    fi
+    exec ${package}/bin/larpcode "$@"
+  '';
+
   # What the agents need on PATH.
   path = lib.concatStringsSep ":" [
     "${prefix}/bin"
@@ -80,8 +91,9 @@ let
     mkdir -p ${prefix}/bin "$HOME/.config/opencode"
     # The npm install of stock OpenCode that LarpCode replaces.
     rm -rf ${prefix}/lib/node_modules/@opencode
-    for name in larpcode opencode opencode2; do
-      ln -sfn ${package}/bin/larpcode ${prefix}/bin/$name
+    ln -sfn ${package}/bin/larpcode ${prefix}/bin/larpcode
+    for name in opencode opencode2; do
+      ln -sfn ${opencodeCompat} ${prefix}/bin/$name
     done
 
     # Every session loads the homelab policy (/srv/dev/AGENTS.md, root-owned, devenv.nix) whatever its
