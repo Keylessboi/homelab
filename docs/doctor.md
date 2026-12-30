@@ -31,6 +31,15 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 - Prevention: unit tests cover the bounce after 60 s and the no-bounce case right after a fallback.
 - Related: D-20261229-11, D-20261229-12, `modules/apps/larpcode-plugins/`
 
+## D-20261230-2 The fork release binary embedded a store path and the deploy build refused it
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: homelab-gitops failed on every run with "fixed output derivation 'larpcode-linux-x64' is not allowed to refer to other store paths" after the larpcode release downloaded; the server stayed on 1.1.1.
+- Root cause: the fork release binary was compiled on this host with the Nix toolchain, so its ELF interpreter pointed at /nix/store/...-glibc. Nix 2.35 (landed with the nightly update) rejects fixed-output artifacts containing store references, so the pinned package could not build.
+- Fix: the release binary is republished as 1.1.2-egress.2 with the standard /lib64/ld-linux-x86-64.so.2 interpreter (nix-ld serves it on this host, exactly like the upstream binary); the module pins the new version and hash.
+- Prevention: fork release builds must produce store-free binaries; the pinned build now fails closed instead of half-deploying.
+- Related: D-20261230-1, `modules/apps/larpcode.nix`
+
 ## D-20261230-1 LarpCode server switched to the fork build (egress stability)
 - Status: fixed
 - First seen: 2026-12-30
