@@ -7,7 +7,7 @@
 // wrapped so errors come back as data and are only logged.
 import { define } from "@opencode/plugin/effect/plugin"
 import { Effect } from "effect"
-import { handleRetry, type FallbackState } from "../plugin-lib/kilo-fallback-core"
+import { handleRetry, maybeReturn, initialReturnState, type FallbackState } from "../plugin-lib/kilo-fallback-core"
 
 type Outcome = { readonly verdict: string } | { readonly error: string }
 
@@ -17,6 +17,7 @@ export default define({
     Effect.gen(function* () {
       yield* Effect.logWarning("[larpcode-kilo-fallback] registered; awaiting retry events")
       const state: FallbackState = new Map()
+      const returns = initialReturnState()
       yield* ctx.session.hook("retry", (event) =>
         Effect.gen(function* () {
           yield* Effect.logWarning(
@@ -32,6 +33,8 @@ export default define({
                     ctx.session.switchModel({ sessionID: event.sessionID, model: model as never }) as never,
                   ) as Promise<void>,
                 (line) => console.error(line),
+                Date.now,
+                returns,
               )
               return { verdict }
             } catch (error) {
@@ -43,6 +46,30 @@ export default define({
               ? `[larpcode-kilo-fallback] hook error (swallowed): ${outcome.error}`
               : `[larpcode-kilo-fallback] verdict=${outcome.verdict}`,
           )
+        }),
+      )
+      // Each generation step: a session on a fallback model goes back to its original model after RETURN_AFTER_MS.
+      yield* ctx.session.hook("generate", (event) =>
+        Effect.gen(function* () {
+          const outcome: Outcome = yield* Effect.promise(async () => {
+            try {
+              const returned = await maybeReturn(
+                event as never,
+                state,
+                returns,
+                (model) =>
+                  Effect.runPromise(
+                    ctx.session.switchModel({ sessionID: event.sessionID, model: model as never }) as never,
+                  ) as Promise<void>,
+                (line) => console.error(line),
+              )
+              return { verdict: returned ? "returned" : "none" }
+            } catch (error) {
+              return { error: error instanceof Error ? (error.stack ?? error.message) : String(error) }
+            }
+          })
+          if ("error" in outcome)
+            yield* Effect.logWarning(`[larpcode-kilo-fallback] return hook error (swallowed): ${outcome.error}`)
         }),
       )
     }),

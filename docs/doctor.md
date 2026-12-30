@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-11 GTA session stayed on NVIDIA after the free pool recovered
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: after a rollover to NVIDIA NIM the session kept running there, although opencode free is usually available and faster.
+- Root cause: the fallback only moved forward through the chain and never returned to the session's original model.
+- Fix: after 5 minutes on a fallback, the next generation step switches the session back to its original model if it is still on a fallback model; a refusal there takes the normal chain again (`plugin-lib/kilo-fallback-core.ts`, `plugins/larpcode-kilo-fallback.ts`).
+- Prevention: the return path has unit tests (cooldown, return, manual model change are covered).
+- Related: D-20261229-9, D-20261229-10, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-10 WARP outage ended the GTA session instead of rolling over
 - Status: fixed
 - First seen: 2026-12-30

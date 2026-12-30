@@ -10,6 +10,14 @@ export const NIM_MODEL = "minimaxai/minimax-m3.1-flash"
 
 export const POOL_REFUSAL_TYPES = ["provider.shared-pool-limit", "provider.free-limit"] as const
 export const FALLBACK_RETRY_DELAY_MS = 500
+// After a fallback, the session goes back to its original (opencode free) model once this much time has passed.
+export const RETURN_AFTER_MS = 5 * 60_000
+
+export type ReturnState = {
+  original: Map<string, { providerID: string; id: string }>
+  fellAt: Map<string, number>
+}
+export const initialReturnState = (): ReturnState => ({ original: new Map(), fellAt: new Map() })
 
 export interface RetryLike {
   readonly sessionID: unknown
@@ -66,6 +74,7 @@ export async function handleRetry(
   switchModel: (model: { providerID: string; id: string }) => Promise<void>,
   log: (line: string) => void = () => {},
   now: () => number = Date.now,
+  returns?: ReturnState,
 ): Promise<Verdict> {
   const id = String(event.sessionID)
   const verdict = classify(event, state)
@@ -79,10 +88,42 @@ export async function handleRetry(
   const target = CHAIN[idx]
   await switchModel({ providerID: target.providerID, id: target.id })
   state.set(id, idx)
+  if (returns) {
+    if (!returns.original.has(id)) returns.original.set(id, { providerID: event.model.providerID, id: event.model.id })
+    returns.fellAt.set(id, now())
+  }
   event.decision = { retry: true, delay: FALLBACK_RETRY_DELAY_MS }
   log(
     `[larpcode-kilo-fallback] session=${id} ${event.model.providerID}/${event.model.id} free pool refused; ` +
       `switched to ${target.providerID}/${target.id} and retrying`,
   )
   return verdict
+}
+
+/** Called on each generation step: returns a session to its original model after RETURN_AFTER_MS on a fallback. */
+export async function maybeReturn(
+  event: { sessionID: unknown; model: { providerID: string; id: string } },
+  state: FallbackState,
+  returns: ReturnState,
+  switchModel: (model: { providerID: string; id: string }) => Promise<void>,
+  log: (line: string) => void = () => {},
+  now: () => number = Date.now,
+): Promise<boolean> {
+  const id = String(event.sessionID)
+  if (!state.has(id)) return false
+  // Only act while the session is still on a fallback model; a manual model change ends the fallback.
+  const onFallback = event.model.providerID === KILO_PROVIDER || event.model.providerID === NIM_PROVIDER
+  if (!onFallback) {
+    state.delete(id)
+    returns.fellAt.delete(id)
+    return false
+  }
+  const original = returns.original.get(id)
+  const fellAt = returns.fellAt.get(id)
+  if (!original || fellAt === undefined || now() - fellAt < RETURN_AFTER_MS) return false
+  await switchModel(original)
+  state.delete(id)
+  returns.fellAt.delete(id)
+  log(`[larpcode-kilo-fallback] session=${id} returning to ${original.providerID}/${original.id} after ${RETURN_AFTER_MS / 60_000} min on a fallback`)
+  return true
 }
