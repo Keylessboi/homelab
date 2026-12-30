@@ -12,6 +12,8 @@ export const POOL_REFUSAL_TYPES = ["provider.shared-pool-limit", "provider.free-
 export const FALLBACK_RETRY_DELAY_MS = 500
 // After a fallback, the session goes back to its original (opencode free) model once this much time has passed.
 export const RETURN_AFTER_MS = 5 * 60_000
+// A refusal on the last step (NVIDIA) bounces back to the original model once the last fallback is this old.
+export const BOUNCE_AFTER_MS = 60_000
 
 export type ReturnState = {
   original: Map<string, { providerID: string; id: string }>
@@ -81,6 +83,17 @@ export async function handleRetry(
   const id = String(event.sessionID)
   const verdict = classify(event, state)
   if (verdict === "already-last") {
+    const original = returns?.original.get(id)
+    const fellAt = returns?.fellAt.get(id) ?? 0
+    if (returns && original && original.providerID !== NIM_PROVIDER && now() - fellAt >= BOUNCE_AFTER_MS) {
+      // Last step failed: go back to the original model (opencode free) instead of retrying NVIDIA.
+      await switchModel(original)
+      state.delete(id)
+      returns.fellAt.set(id, now())
+      event.decision = { retry: true, delay: FALLBACK_RETRY_DELAY_MS }
+      log(`[larpcode-kilo-fallback] session=${id} last step refused; bouncing back to ${original.providerID}/${original.id}`)
+      return "fallback"
+    }
     // reset chain state
     state.delete(id)
     return verdict

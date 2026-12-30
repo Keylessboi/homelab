@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-13 A refusal on the last step (NVIDIA) ended the session instead of returning to opencode free
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: the GTA session stayed on NVIDIA NIM after an earlier rollover and died at 06:33 UTC on a WARP timeout, although opencode free was available.
+- Root cause: on NVIDIA every refusal was "already-last", which only retried NVIDIA and dropped the fallback state, so the return-to-opencode path could never fire.
+- Fix: a refusal on NVIDIA bounces back to the original model once the last fallback is at least 60 s old (`plugin-lib/kilo-fallback-core.ts`).
+- Prevention: unit tests cover the bounce after 60 s and the no-bounce case right after a fallback.
+- Related: D-20261229-11, D-20261229-12, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-12 A dropped tunnel socket ended the session instead of rolling over
 - Status: fixed
 - First seen: 2026-12-30
