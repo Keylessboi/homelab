@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-9 Kilo Free busy answer (provider.rate-limit) did not roll over to NVIDIA; GTA session stopped
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: a session on `larpcode/free` answered "Sign up for free to continue and explore 500 other models ... come back later", the session failed at 00:04 UTC, and the NVIDIA step never ran.
+- Root cause: Kilo Free reports a busy pool as `provider.rate-limit`, which the fallback treated as a local limit and ignored.
+- Fix: `provider.rate-limit` counts as a pool refusal when the model is Kilo Free (`plugin-lib/kilo-fallback-core.ts`); other rate limits are still ignored.
+- Prevention: the Kilo Free check is tied to the provider, not the error text; the unit test covers the Kilo busy message reaching the NVIDIA step.
+- Related: D-20261229-7, D-20261229-8, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-8 Kilo fallback plugin failed to load (yield inside a plain callback)
 - Status: fixed
 - First seen: 2026-12-29
