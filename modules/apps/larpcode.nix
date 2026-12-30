@@ -25,10 +25,10 @@ let
   # Self-contained prebuilt executable: patching or stripping would corrupt it, nix-ld loads it.
   package = pkgs.stdenvNoCC.mkDerivation (final: {
     pname = "larpcode-cli";
-    version = "1.1.1";
+    version = "1.1.2-egress.1";
     src = pkgs.fetchurl {
-      url = "https://github.com/Tazmyan/LarpCode/releases/download/v${final.version}/larpcode-linux-x64";
-      sha256 = "91579c9bc8a24f6ca28499330cf0eacb90dfe85a7a31c744820d0e7eeab9d9cb";
+      url = "https://github.com/Keylessboi/LarpCode/releases/download/v${final.version}/larpcode-linux-x64";
+      sha256 = "79c83c77310b19e1f31443ff3dfb8c12f62e3c0e163b50db929997f3829a906c";
     };
     dontUnpack = true;
     dontFixup = true;
