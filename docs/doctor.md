@@ -31,6 +31,15 @@ N counts per day starting at 1 (date of first sighting). When a commit fixes an 
 - Prevention: unit tests cover the bounce after 60 s and the no-bounce case right after a fallback.
 - Related: D-20261229-11, D-20261229-12, `modules/apps/larpcode-plugins/`
 
+## D-20261230-1 LarpCode server switched to the fork build (egress stability)
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: a second larpcode server stopped the shared WARP tunnel and dropped in-flight requests (ECONNRESET, "WARP is not ready"), and the watchdog tore down freshly rotated tunnels.
+- Root cause: upstream 1.1.1 stops a tunnel owned by another live server, and counts probe misses on a tunnel that is still coming up.
+- Fix: the server runs the fork release 1.1.2-egress.1 (Keylessboi/LarpCode, commit 39e1e00): the owner check keeps a tunnel owned by a live server, and a fresh tunnel has a 60 s grace window. Upstream issues: Tazmyan/LarpCode#67 and #69.
+- Prevention: the release hash is pinned in the module; the rollover fallback covers any remaining drops.
+- Related: D-20261229-12, D-20261229-13, `modules/apps/larpcode.nix`
+
 ## D-20261229-12 A dropped tunnel socket ended the session instead of rolling over
 - Status: fixed
 - First seen: 2026-12-30
