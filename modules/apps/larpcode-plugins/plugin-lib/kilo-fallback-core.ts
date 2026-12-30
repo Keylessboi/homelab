@@ -46,7 +46,11 @@ export function nextIndex(event: RetryLike): number {
 }
 
 export function classify(event: RetryLike, state: FallbackState): Verdict {
-  if (!POOL_REFUSAL_TYPES.includes(event.error.type as (typeof POOL_REFUSAL_TYPES)[number])) return "not-pool-refusal"
+  const pooled = POOL_REFUSAL_TYPES.includes(event.error.type as (typeof POOL_REFUSAL_TYPES)[number])
+  // Kilo Free answers a busy pool as provider.rate-limit ("Sign up for free to continue ... come back later").
+  // That is never a local cap, so it counts as a pool refusal when the model is Kilo Free.
+  const kiloBusy = event.error.type === "provider.rate-limit" && isKiloFree(event)
+  if (!pooled && !kiloBusy) return "not-pool-refusal"
   const idx = nextIndex(event)
   if (idx === -1) return "already-last"
   const current = state.get(String(event.sessionID)) ?? -1
