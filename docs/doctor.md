@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-12 A dropped tunnel socket ended the session instead of rolling over
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: "Provider error after 6 retries: ECONNRESET: The socket connection was closed unexpectedly" ended the session with no model switch.
+- Root cause: another LarpCode server (a T3 provider start) took over the shared WARP tunnel and closed the in-flight socket. The fallback only handled WARP-not-ready, not a reset of the same tunnel.
+- Fix: an ECONNRESET or "socket connection was closed" provider.transport error counts as a rollover trigger (`plugin-lib/kilo-fallback-core.ts`).
+- Prevention: the rollover test covers the socket reset. The shared-tunnel takeover itself is upstream (see the LarpCode issue to file).
+- Related: D-20261229-10, D-20261229-11, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-11 GTA session stayed on NVIDIA after the free pool recovered
 - Status: fixed
 - First seen: 2026-12-30

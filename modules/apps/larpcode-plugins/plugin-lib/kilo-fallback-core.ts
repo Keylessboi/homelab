@@ -59,7 +59,9 @@ export function classify(event: RetryLike, state: FallbackState): Verdict {
   // That is never a local cap, so it counts as a pool refusal when the model is Kilo Free.
   const kiloBusy = event.error.type === "provider.rate-limit" && isKiloFree(event)
   // WARP down (watchdog tore the tunnel) surfaces as provider.transport; roll over rather than retry into the same outage.
-  const warpDown = event.error.type === "provider.transport" && /WARP is not ready/.test(event.error.message ?? "")
+  const warpDown =
+    event.error.type === "provider.transport" &&
+    /WARP is not ready|ECONNRESET|socket connection was closed/.test(event.error.message ?? "")
   if (!pooled && !kiloBusy && !warpDown) return "not-pool-refusal"
   const idx = nextIndex(event)
   if (idx === -1) return "already-last"
