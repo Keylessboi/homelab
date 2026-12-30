@@ -22,6 +22,15 @@ Entry format, newest first:
 N counts per day starting at 1 (date of first sighting). When a commit fixes an existing entry, edit that entry
 (Status, Fix, Prevention) and use its id in the trailer.
 
+## D-20261229-10 WARP outage ended the GTA session instead of rolling over
+- Status: fixed
+- First seen: 2026-12-30
+- Symptom: "WARP is not ready: watchdog: WARP health check failed: trace probe timed out" ended the session after 10 retries with no model switch.
+- Root cause: a tunnel freshly rotated at 04:17 UTC failed three 5 s trace probes and the watchdog tore it down. The fallback only handled pool refusals, so a WARP outage (provider.transport) was retried into the same outage.
+- Fix: a "WARP is not ready" provider.transport error counts as a rollover trigger and uses the same chain (Kilo Free, then NVIDIA NIM) (`plugin-lib/kilo-fallback-core.ts`).
+- Prevention: the rollover test covers the WARP message; the probe timing that tears down a just-rotated tunnel is still open (see the watchdog, `larpcode-egress-service.ts`).
+- Related: D-20261229-7, D-20261229-9, `modules/apps/larpcode-plugins/`
+
 ## D-20261229-9 Kilo Free busy answer (provider.rate-limit) did not roll over to NVIDIA; GTA session stopped
 - Status: fixed
 - First seen: 2026-12-30
