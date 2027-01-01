@@ -68,6 +68,8 @@ let
         curl
         gh
         cacert
+        wireproxy
+        unzip
       ]
     ))
     "/run/wrappers/bin"
